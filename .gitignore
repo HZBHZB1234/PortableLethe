@@ -21,3 +21,7 @@ _gamestate/
 
 # logs
 *.log
+
+# local fake-server fixture for pipeline testing
+_fake/
+

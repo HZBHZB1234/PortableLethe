@@ -40,9 +40,11 @@ $bepLog = Join-Path $GameDir "BepInEx\LogOutput.log"
 if (-not $NoLaunch) {
     Stop-Process -Name LimbusCompany -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
-    Write-Host "launching game ..."
-    Start-Process -FilePath (Join-Path $GameDir "LimbusCompany.exe") -WorkingDirectory $GameDir
-    Start-Sleep -Seconds 20
+    # MUST go through Steam: LimbusCompany.exe exits with 53 (SteamAPI_RestartAppIfNecessary)
+    # when started directly, so the game has to be launched by the client.
+    Write-Host "launching game through Steam ..."
+    Start-Process "steam://rungameid/1973530"
+    Start-Sleep -Seconds 30
     $click = Join-Path $here "click-page.ps1"
     & powershell -NoProfile -ExecutionPolicy Bypass -File $click -Id 1002 -TimeoutSeconds 120
 }
