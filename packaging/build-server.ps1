@@ -55,7 +55,8 @@ $manifest = [ordered]@{
     entry = "OpenLethe.Server.exe"
 }
 $manifestPath = Join-Path $OutDir "server-manifest.json"
-$manifest | ConvertTo-Json | Set-Content -Path $manifestPath -Encoding UTF8
+# no BOM: the C# client parses this as UTF-8 JSON
+[System.IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
 
 $mb = (Get-Item $zip).Length / 1MB
 Write-Host ("server pack ok: {0} ({1:N1} MB)" -f $zip, $mb)
