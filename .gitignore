@@ -10,3 +10,9 @@ doorstop/
 
 # logs
 *.log
+
+# component repos (own git)\nserver/
+core/UnityData/build/
+core/UnityData/bin/
+core/UnityData/obj/
+
