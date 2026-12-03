@@ -2,17 +2,19 @@
 doorstop/build/windows/
 core/bin/
 core/obj/
+core/UnityData/bin/
+core/UnityData/obj/
+core/UnityData/build/
+core/UnityData.Tests/bin/
+core/UnityData.Tests/obj/
 packaging/out/
 packaging/dist/
 
 # doorstop is a separate fork repo (HZBHZB1234/UnityDoorstop); wired as a submodule later
 doorstop/
 
+# component repos keep their own history
+server/
+
 # logs
 *.log
-
-# component repos (own git)\nserver/
-core/UnityData/build/
-core/UnityData/bin/
-core/UnityData/obj/
-
