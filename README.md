@@ -1,42 +1,61 @@
 # LimbusPrivate
 
-《边狱公司》(Limbus Company) 的单机私服框架：复制进游戏根目录即用，启动时选择**原版**或**私服**。
+《边狱公司》(Limbus Company) 的单机私服框架：**解压进游戏根目录即用**，每次启动由启动页询问「原版 / 私服」。
 
-- 不启用私服时**完全不加载 BepInEx**（doorstop 直接返回，游戏行为等同原版）
-- 启用时：BepInEx 控制台正常弹出 → 自动完成服务端与模组的更新/依赖 → 起本地服务端 → 进游戏
-- 服务端单用户、无鉴权、SQLite、只支持 DLL 服务端模组；静态数据与资源全部从本机获取
+- 选**原版**：完全不加载 BepInEx（doorstop 直接返回），游戏行为等同原版
+- 选**私服**：BepInEx 控制台正常弹出 → 自动装依赖、拉服务端与常用模组 → 起本地服务端 → 进游戏
+- 服务端单用户、无鉴权、SQLite；静态数据与资源全部从**本机**取，不随包分发
 
-## 仓库
+## 组成
 
-| 仓库 | 说明 |
-|---|---|
-| `LimbusPrivate`（本仓库） | 主仓库：doorstop fork、托管核心、打包脚本、文档 |
-| `UnityDoorstop` fork | 自研启动器底座（条件注入 + 启动页） |
-| `Il2CppInterop` fork | 支持 Unity 6000 的 1.5.3（`Class::GetFieldDefaultValue` 签名 + `Il2CppExportResolver`） |
-| `OpenLethe` fork | 服务端（从上游 fresh fork） |
+| 部分 | 位置 | 说明 |
+|---|---|---|
+| 启动器 | `doorstop/` | fork 自 `NeighTools/UnityDoorstop`：启动页、设置页、注入闸门（原生 C） |
+| 托管核心 | `core/LimbusPrivate.Core` | 出口 IP 选路、.NET 运行时、服务端更新、模组同步、起服健康检查 |
+| 预加载挂钩 | `core/LimbusPrivate.Patcher` | BepInEx preloader patcher，在插件加载**之前**跑核心（所以新模组当次生效） |
+| 服务端 | `server/`（独立仓库） | 上游 `LEAGUE-OF-NINE/OpenLethe` 的 fork：无鉴权/单用户/SQLite/本地静态数据/DLL 插件 |
+| 打包 | `packaging/` | `build-pack.ps1` 出框架包；`build-server.ps1` 出服务端包 + 清单 |
 
-发布包形态形似 `BepInExPack`：`winhttp.dll` + `doorstop_config.ini` + `dotnet/` + `BepInEx/`；
-服务端与常用模组**不进包**，运行时按需拉取。
-
-## 目录
+## 发布包形态（形似 BepInExPack）
 
 ```
-doorstop/       UnityDoorstop fork（启动页 + 注入闸门）
-core/           托管核心（依赖解析 / 更新 / 起服）        [进行中]
-packaging/      发布包组装脚本                          [待建]
-docs/           设计与实施记录
+winhttp.dll                 ← 我们的 doorstop（启动页 + 闸门）
+doorstop_config.ini
+dotnet/                     ← BepInEx 宿主的 CoreCLR（必需）
+BepInEx/
+  core/                     ← be.793 + 支持 Unity 6000 的 Il2CppInterop（fork）
+  config/ patchers/         ← patchers 里是我们的核心
+  unity-libs/6000.3.12.zip  ← 离线生成 interop 用
+  plugins/                  ← 空；模组运行时同步
+LimbusPrivate/              ← 运行时目录：launcher.json / server / runtime / static / state / logs
 ```
 
-## 构建 doorstop
+包内**不含**：服务端、模组、静态数据、服务端 .NET 运行时、预生成的 interop。
+这些都在启动时按需处理（首启生成 interop 约 4–6 分钟，控制台可见）。
+
+## 构建
 
 ```bat
-cd doorstop
-build_mingw.bat
+cd doorstop && build_mingw.bat                     :: 需要 MinGW gcc
+cd core && dotnet build LimbusPrivate.Patcher\LimbusPrivate.Patcher.csproj -c Release
+powershell -File packaging\build-pack.ps1 -Version 0.1.0
+powershell -File packaging\build-server.ps1 -Version 0.1.0 -Dotnet C:\Users\tester\dotnet9\dotnet.exe
 ```
 
-产物 `doorstop/build/windows/x64/release/winhttp.dll`。需要 MinGW gcc（`E:\software\mingw64`）+ Python 3
-（`tools/gen_proxy.py` 生成代理导出，替代上游 xmake/lua 流程）。
+## 配置
 
-## 设计文档
+`LimbusPrivate/launcher.json`（首次运行自动生成；启动页「设置」可改其中常用项）：
 
-- `docs/00-总体设计.md` — 架构、启动链路、依赖处理、阶段划分
+| 键 | 含义 |
+|---|---|
+| `ServerPort` | 本地服务端端口（默认 5180，仅绑定 127.0.0.1） |
+| `ServerManifestUrl` | 服务端清单（我们的 OpenLethe Release） |
+| `ModsBaseUrl` / `Mods` | 从 Lethe 云同步的少量常用模组 |
+| `AccelMode` / `AccelPrefixes` | `auto`（按出口 IP/延迟选）/`proxy`/`direct` |
+| `RuntimeVersion` / `RuntimeUrls` | 服务端用的 ASP.NET Core 运行时来源 |
+| `HealthTimeoutSeconds` / `SkipServerStart` | 起服等待与调试开关 |
+
+## 文档
+
+- `docs/00-总体设计.md` — 架构与启动链路
+- `docs/P0-验证记录.md` — doorstop/启动页真机验证
