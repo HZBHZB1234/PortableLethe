@@ -1,0 +1,11 @@
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\bin\Release\net6.0\LimbusPrivate.Core.deps.json
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\bin\Release\net6.0\LimbusPrivate.Core.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\bin\Release\net6.0\LimbusPrivate.Core.pdb
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusPrivate.Core.GeneratedMSBuildEditorConfig.editorconfig
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusPrivate.Core.AssemblyInfoInputs.cache
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusPrivate.Core.AssemblyInfo.cs
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusPrivate.Core.csproj.CoreCompileInputs.cache
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusPrivate.Core.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\refint\LimbusPrivate.Core.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusPrivate.Core.pdb
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\ref\LimbusPrivate.Core.dll

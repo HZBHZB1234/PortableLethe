@@ -1,0 +1,119 @@
+# Assemble the LimbusPrivate release pack (BepInEx-style layout).
+#
+#   powershell -File packaging\build-pack.ps1 [-GameDir <path>] [-OutDir <path>] [-Version 0.1.0]
+#
+# The pack contains ONLY the framework layer:
+#   winhttp.dll (our doorstop), doorstop_config.ini, dotnet/, BepInEx/{core,config,patchers,unity-libs},
+#   LimbusPrivate/launcher.json
+#
+# Deliberately excluded (fetched/generated at runtime):
+#   server packages, mods (BepInEx/plugins), static data, .NET runtime for the server,
+#   BepInEx/interop (regenerated on first run, ~4-6 min) and all logs/state.
+
+[CmdletBinding()]
+param(
+    [string]$GameDir = "C:\Program Files (x86)\Steam\steamapps\common\Limbus Company",
+    [string]$OutDir,
+    [string]$Version = "0.1.0",
+    [string]$DoorstopDll,
+    [string]$PatcherDir
+)
+
+$ErrorActionPreference = "Stop"
+
+# $PSScriptRoot is not available while parameter defaults are evaluated on Windows PowerShell 5.1
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+if (-not $OutDir) { $OutDir = Join-Path $here "out" }
+if (-not $DoorstopDll) { $DoorstopDll = Join-Path $here "..\doorstop\build\windows\x64\release\winhttp.dll" }
+if (-not $PatcherDir) { $PatcherDir = Join-Path $here "..\core" }
+
+function Copy-Tree($from, $to, [string[]]$excludeNames = @()) {
+    if (-not (Test-Path $from)) { throw "missing source: $from" }
+    New-Item -ItemType Directory -Force -Path $to | Out-Null
+    Get-ChildItem -LiteralPath $from -Force | ForEach-Object {
+        if ($excludeNames -contains $_.Name) { return }
+        $target = Join-Path $to $_.Name
+        if ($_.PSIsContainer) { Copy-Tree $_.FullName $target $excludeNames }
+        else { Copy-Item -LiteralPath $_.FullName -Destination $target -Force }
+    }
+}
+
+Write-Host "pack $Version from $GameDir"
+
+if (-not (Test-Path $DoorstopDll)) { throw "doorstop build not found: $DoorstopDll (run doorstop\build_mingw.bat)" }
+$coreDll = Join-Path $PatcherDir "LimbusPrivate.Core\bin\Release\net6.0\LimbusPrivate.Core.dll"
+$patcherDll = Join-Path $PatcherDir "LimbusPrivate.Patcher\bin\Release\net6.0\LimbusPrivate.Patcher.dll"
+if (-not (Test-Path $coreDll)) { throw "core not built: $coreDll (dotnet build core\LimbusPrivate.Patcher -c Release)" }
+if (-not (Test-Path $patcherDll)) { throw "patcher not built: $patcherDll" }
+
+$staging = Join-Path $OutDir "staging"
+if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $staging | Out-Null
+
+# 1. doorstop
+Copy-Item $DoorstopDll (Join-Path $staging "winhttp.dll") -Force
+
+# 2. BepInEx framework (no plugins, no generated interop, no caches)
+Copy-Tree (Join-Path $GameDir "BepInEx\core") (Join-Path $staging "BepInEx\core")
+Copy-Tree (Join-Path $GameDir "BepInEx\config") (Join-Path $staging "BepInEx\config")
+if (Test-Path (Join-Path $GameDir "BepInEx\unity-libs")) {
+    Copy-Tree (Join-Path $GameDir "BepInEx\unity-libs") (Join-Path $staging "BepInEx\unity-libs")
+}
+New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\plugins") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\patchers") | Out-Null
+
+# 3. our managed core, loaded by the preloader before plugins
+Copy-Item $coreDll (Join-Path $staging "BepInEx\patchers\LimbusPrivate.Core.dll") -Force
+Copy-Item $patcherDll (Join-Path $staging "BepInEx\patchers\LimbusPrivate.Patcher.dll") -Force
+
+# 4. CoreCLR that BepInEx hosts (required, not a "resource")
+Copy-Tree (Join-Path $GameDir "dotnet") (Join-Path $staging "dotnet")
+
+# 5. framework settings (launcher.json is created on first run if absent)
+New-Item -ItemType Directory -Force -Path (Join-Path $staging "LimbusPrivate") | Out-Null
+
+# 6. doorstop config: inject BepInEx's IL2CPP entrypoint through our CoreCLR
+$doorstopIni = @"
+# Managed by LimbusPrivate. Do not edit by hand; use the start page settings.
+[General]
+enabled = true
+target_assembly = BepInEx\core\BepInEx.Unity.IL2CPP.dll
+redirect_output_log = false
+boot_config_override =
+ignore_disable_switch = false
+
+[UnityMono]
+dll_search_path_override =
+debug_enabled = false
+debug_address = 127.0.0.1:10000
+debug_suspend = false
+
+[Il2Cpp]
+coreclr_path = dotnet\coreclr.dll
+corlib_dir = dotnet
+"@
+$doorstopIni | Set-Content -Path (Join-Path $staging "doorstop_config.ini") -Encoding UTF8
+
+# 7. manifest for the framework itself (informational; framework is not hot-updated)
+$files = Get-ChildItem $staging -Recurse -File | ForEach-Object {
+    [pscustomobject]@{
+        path = $_.FullName.Substring($staging.Length + 1).Replace('\', '/')
+        size = $_.Length
+        sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+}
+$manifest = [pscustomobject]@{
+    name = "LimbusPrivate"
+    version = $Version
+    builtAt = (Get-Date).ToUniversalTime().ToString("o")
+    files = $files
+}
+$manifest | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $staging "framework-manifest.json") -Encoding UTF8
+
+$zip = Join-Path $OutDir ("LimbusPrivate-{0}-win-x64.zip" -f $Version)
+if (Test-Path $zip) { Remove-Item $zip -Force }
+Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip -CompressionLevel Optimal
+
+$size = (Get-Item $zip).Length
+Write-Host ("pack ok: {0} ({1:N1} MB, {2} files)" -f $zip, ($size / 1MB), $files.Count)
+Write-Host ("staging: {0}" -f $staging)

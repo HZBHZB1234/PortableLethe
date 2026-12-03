@@ -1,0 +1,15 @@
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.csproj.AssemblyReference.cache
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.GeneratedMSBuildEditorConfig.editorconfig
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.AssemblyInfoInputs.cache
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.AssemblyInfo.cs
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.csproj.CoreCompileInputs.cache
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\bin\Release\net6.0\LimbusPrivate.Patcher.deps.json
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\bin\Release\net6.0\LimbusPrivate.Patcher.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\bin\Release\net6.0\LimbusPrivate.Patcher.pdb
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\bin\Release\net6.0\LimbusPrivate.Core.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\bin\Release\net6.0\LimbusPrivate.Core.pdb
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPr.6B8ACBBB.Up2Date
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\refint\LimbusPrivate.Patcher.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.pdb
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\ref\LimbusPrivate.Patcher.dll

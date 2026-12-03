@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LimbusPrivate.Patcher</AssemblyName>
+    <RootNamespace>LimbusPrivate.Patcher</RootNamespace>
+    <!-- dev default: point at the local install; override with
+         dotnet build -p:BepInExCoreDir=<path> or LIMBUS_GAME_DIR env var -->
+    <LimbusGameDir Condition="'$(LimbusGameDir)'=='' and '$(LIMBUS_GAME_DIR)'!=''">$(LIMBUS_GAME_DIR)</LimbusGameDir>
+    <LimbusGameDir Condition="'$(LimbusGameDir)'==''">C:\Program Files (x86)\Steam\steamapps\common\Limbus Company</LimbusGameDir>
+    <BepInExCoreDir Condition="'$(BepInExCoreDir)'==''">$(LimbusGameDir)\BepInEx\core</BepInExCoreDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LimbusPrivate.Core\LimbusPrivate.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx.Preloader.Core">
+      <HintPath>$(BepInExCoreDir)\BepInEx.Preloader.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="BepInEx.Core">
+      <HintPath>$(BepInExCoreDir)\BepInEx.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
