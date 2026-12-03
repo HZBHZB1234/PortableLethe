@@ -16,5 +16,8 @@ doorstop/
 # component repos keep their own history
 server/
 
+# clean-install test stash (the user's previous framework state, moved out of the game dir)
+_gamestate/
+
 # logs
 *.log

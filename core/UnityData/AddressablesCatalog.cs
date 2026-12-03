@@ -64,6 +64,9 @@ internal sealed class AddressablesCatalog
         int idOffset = checked((int)U32(12));
         int buildHashOffset = checked((int)U32(28));
         BuildHash = ReadEncodedString(unchecked((uint)buildHashOffset), null) ?? "";
+
+        int keysByteLength = I32(_keysOffset - 4);
+        KeyCount = keysByteLength > 0 ? keysByteLength / 4 / 2 : 0;
     }
 
     // ---------------------------------------------------------------- primitives
@@ -213,7 +216,6 @@ internal sealed class AddressablesCatalog
     public IEnumerable<(string Key, int LocationsOffset)> EnumerateKeys()
     {
         var entries = ReadOffsetArray((uint)_keysOffset);
-        KeyCount = entries.Count / 2;
         for (int i = 0; i + 1 < entries.Count; i += 2)
         {
             string? key;

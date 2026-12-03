@@ -34,13 +34,18 @@ public static class ServerRunner
     {
         var port = cfg.ServerPort;
 
+        // deterministic: never reuse a server started by an earlier session (its package
+        // may have been replaced since); restarting costs ~1s and removes a whole class
+        // of stale-state bugs
+        KillStale();
+
         if (IsHealthy(port))
         {
-            Log.Info($"服务端已在运行: {BaseUrl(port)}");
+            // a foreign process is already listening on our port: assume it is fine and
+            // do not fight over it, but say so loudly
+            Log.Warn($"端口 {port} 已被其它进程占用并响应 /health，沿用该服务端");
             return true;
         }
-
-        KillStale();
 
         var entryPath = Path.Combine(serverDir, entry);
         if (!File.Exists(entryPath))

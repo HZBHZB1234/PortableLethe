@@ -62,6 +62,12 @@ public static class Boot
 
         if (server is { } s)
         {
+            // never leave the server behind when the game exits normally
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                try { ServerRunner.KillStale(); } catch { }
+            };
+
             var ok = ServerRunner.EnsureRunning(s.dir, s.entry, cfg, runtimeDir, ct);
             if (!ok) Log.Error("服务端未能就绪，游戏可以启动但无法登录私服");
         }

@@ -96,7 +96,10 @@ corlib_dir = dotnet
 "@
 $doorstopIni | Set-Content -Path (Join-Path $staging "doorstop_config.ini") -Encoding UTF8
 
-# 7. manifest for the framework itself (informational; framework is not hot-updated)
+# 7. licenses / notices
+Copy-Item (Join-Path $here "..\THIRD-PARTY-NOTICES.md") (Join-Path $staging "THIRD-PARTY-NOTICES.md") -Force
+
+# 8. manifest for the framework itself (informational; framework is not hot-updated)
 $files = Get-ChildItem $staging -Recurse -File | ForEach-Object {
     [pscustomobject]@{
         path = $_.FullName.Substring($staging.Length + 1).Replace('\', '/')

@@ -6,7 +6,11 @@ public sealed class ExtractResult
     /// <summary>Number of TextAsset payloads written as files.</summary>
     public int FilesWritten { get; init; }
 
-    /// <summary>Absolute output directory that received the files.</summary>
+    /// <summary>
+    /// Absolute output root that received the files: tables are written to
+    /// <c>&lt;OutputDir&gt;\StaticData\static-data</c> and localize tables (when present in the
+    /// bundle) to <c>&lt;OutputDir&gt;\Localize\en</c>.
+    /// </summary>
     public string OutputDir { get; init; } = "";
 
     /// <summary>Absolute path of the bundle that was read.</summary>
