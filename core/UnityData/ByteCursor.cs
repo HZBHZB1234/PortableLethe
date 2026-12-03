@@ -84,6 +84,7 @@ internal sealed class ByteCursor
     // ---- big endian (UnityFS header) -------------------------------------
 
     public ushort ReadUInt16BE() { Require(2); ushort v = (ushort)((_data[_pos] << 8) | _data[_pos + 1]); _pos += 2; return v; }
+    public short ReadInt16BE() => unchecked((short)ReadUInt16BE());
 
     public uint ReadUInt32BE()
     {
@@ -92,6 +93,8 @@ internal sealed class ByteCursor
         _pos += 4;
         return v;
     }
+
+    public int ReadInt32BE() => unchecked((int)ReadUInt32BE());
 
     public long ReadInt64BE()
     {

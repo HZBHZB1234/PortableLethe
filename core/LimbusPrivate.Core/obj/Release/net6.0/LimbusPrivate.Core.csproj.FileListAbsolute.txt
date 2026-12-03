@@ -9,3 +9,4 @@ E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusP
 E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\refint\LimbusPrivate.Core.dll
 E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusPrivate.Core.pdb
 E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\ref\LimbusPrivate.Core.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Core\obj\Release\net6.0\LimbusPrivate.Core.sourcelink.json

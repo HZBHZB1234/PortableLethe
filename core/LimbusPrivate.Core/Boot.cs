@@ -50,6 +50,10 @@ public static class Boot
 
         ModUpdater.Ensure(cfg, ct);
 
+        // must happen before the chainloader loads plugins: Lethe reads these values
+        // when its ConfigFile is constructed
+        LetheConfig.Ensure(cfg.ServerPort);
+
         if (cfg.SkipServerStart)
         {
             Log.Warn("配置 SkipServerStart=true，跳过启动服务端");

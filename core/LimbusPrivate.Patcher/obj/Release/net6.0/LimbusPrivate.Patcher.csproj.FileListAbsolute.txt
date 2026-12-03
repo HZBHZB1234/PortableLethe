@@ -13,3 +13,4 @@ E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\Limb
 E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\refint\LimbusPrivate.Patcher.dll
 E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.pdb
 E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\ref\LimbusPrivate.Patcher.dll
+E:\desktop\work\LimbusPrivate\core\LimbusPrivate.Patcher\obj\Release\net6.0\LimbusPrivate.Patcher.sourcelink.json

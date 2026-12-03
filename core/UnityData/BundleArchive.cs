@@ -20,7 +20,7 @@ internal sealed class BundleArchive
 {
     // Archive flags (modern / Unity 2019.4.15+ flag set).
     private const uint CompressionTypeMask = 0x3F;
-    private const uint BlocksInfoAtTheEnd = 0x80;
+    private const uint BlocksInfoAtEnd = 0x80;
     private const uint BlockInfoNeedPaddingAtStart = 0x200;
 
     private readonly byte[] _data;
