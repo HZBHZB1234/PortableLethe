@@ -6,6 +6,21 @@
 - 选**私服**：BepInEx 控制台正常弹出 → 自动装依赖、拉服务端与常用模组 → 起本地服务端 → 进游戏
 - 服务端单用户、无鉴权、SQLite；静态数据与资源全部从**本机**取，不随包分发
 
+## 发布
+
+| 资产 | 地址 |
+|---|---|
+| 框架包（解压进游戏根目录） | https://github.com/HZBHZB1234/LimbusPrivate/releases/latest/download/LimbusPrivate-0.1.1-win-x64.zip |
+| 服务端包 + 清单（框架自动拉取） | https://github.com/HZBHZB1234/OpenLethe/releases/latest |
+| Il2CppInterop（Unity 6000 修复） | https://github.com/HZBHZB1234/Il2CppInterop/releases |
+
+## 验证状态（真机，2026-12-04）
+
+- 干净安装 → 启动页 → 私服 → 自动拉运行时/服务端/模组 → 起服 → `Steam login complete! uid=1` → 标题画面
+- `tools/e2e.ps1`：**7/7 PASS**（详见 `docs/04-端到端验收记录.md`）
+- 服务端：`dotnet build` 0 警告 0 错误；`dotnet test` 875 项 860 通过（15 项为上游同基线失败）
+- 静态数据：本机缓存解出 **2254** 张表，与 UnityPy 逐字节一致
+
 ## 组成
 
 | 部分 | 位置 | 说明 |

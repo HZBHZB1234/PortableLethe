@@ -1,14 +1,15 @@
 # End-to-end acceptance harness.
 #
-#   powershell -File tools\e2e.ps1 [-Port 5180] [-TimeoutSeconds 900] [-NoLaunch]
+#   pwsh -File tools\e2e.ps1 [-Port 5180] [-TimeoutSeconds 900] [-NoLaunch] [-StopAtEnd]
 #
-# Assumes the framework pack is installed in the game directory (tools\clean-install-test.ps1).
-# Launches the game, picks 私服 on the start page, then verifies:
-#   1. BepInEx started and our pre-launch pipeline finished   (boot.log)
-#   2. the local server answered /health                      (http)
-#   3. /auth/login issues a token without credentials          (http)
-#   4. the game reached the login scene                        (BepInEx log)
-# Prints PASS/FAIL per check and leaves the game running unless -StopAtEnd.
+# Assumes the framework pack is installed in the game directory (tools\clean-install-test.ps1)
+# and the release assets exist (server-manifest.json + server zip).
+#
+# Launches the game through Steam, picks private mode on the start page, then verifies:
+#   pipeline finished, server /health, /auth/login without credentials, loopback-only bind,
+#   BepInEx chainloader, static data materialized.
+#
+# NOTE: run with pwsh (PowerShell 7). Windows PowerShell 5.1 mis-reads this file's encoding.
 
 [CmdletBinding()]
 param(
@@ -41,12 +42,11 @@ if (-not $NoLaunch) {
     Stop-Process -Name LimbusCompany -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
     # MUST go through Steam: LimbusCompany.exe exits with 53 (SteamAPI_RestartAppIfNecessary)
-    # when started directly, so the game has to be launched by the client.
+    # when started directly.
     Write-Host "launching game through Steam ..."
     Start-Process "steam://rungameid/1973530"
     Start-Sleep -Seconds 30
-    $click = Join-Path $here "click-page.ps1"
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $click -Id 1002 -TimeoutSeconds 120
+    & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here "click-page.ps1") -Id 1002 -TimeoutSeconds 150
 }
 
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -60,41 +60,44 @@ while ((Get-Date) -lt $deadline) {
 }
 Write-Host ("pipeline finished: {0}" -f $done)
 
-Check "pipeline 完成" { $done }
-Check "服务端 /health" {
+Check "pipeline finished" { $done }
+Check "server /health" {
     try {
         $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 5 -UseBasicParsing
         $r.StatusCode -eq 200
     } catch { $false }
 }
-Check "/auth/login 无凭据即返回" {
+Check "/auth/login without credentials" {
+    $sid = "jYFhGzLzndUz3YH_pljECDZUpsA_qacNXVD5ybmXT_k"
     try {
-        $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/auth/login?session_id=e2e-test" -TimeoutSec 10 -UseBasicParsing -MaximumRedirection 0
-        $r.StatusCode -in 200, 302
-    } catch {
-        # 302 shows up as an exception with -MaximumRedirection 0
-        $_.Exception.Response.StatusCode.value__ -in 200, 302
-    }
+        $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/auth/login?session_id=$sid" -TimeoutSec 10 -UseBasicParsing
+        $r.StatusCode -eq 200
+    } catch { $false }
 }
-Check "服务端只绑 loopback" {
+Check "server bound to loopback only" {
     $line = Select-String -Path $serverLog -Pattern "Now listening on" -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if (-not $line) { return $false }
-    $line.Line -match "127\.0\.0\.1" -and ($line.Line -notmatch "0\.0\.0\.0|\+|\*")
+    ($line.Line -match "127\.0\.0\.1") -and ($line.Line -notmatch "0\.0\.0\.0|\+|\*")
 }
 Check "BepInEx chainloader" {
-    (Test-Path $bepLog) -and ((Get-Content $bepLog -Tail 400 -ErrorAction SilentlyContinue) -match "Chainloader startup complete")
+    (Test-Path $bepLog) -and
+        ((Get-Content $bepLog -Tail 400 -ErrorAction SilentlyContinue) -match "Chainloader startup complete")
 }
-Check "静态数据已物化" {
+Check "static data materialized" {
     $dir = Join-Path $GameDir "LimbusPrivate\static\StaticData\static-data"
-    (Test-Path $dir) -and ((Get-ChildItem $dir -Filter *.json -ErrorAction SilentlyContinue | Measure-Object).Count -gt 100)
+    (Test-Path $dir) -and
+        ((Get-ChildItem $dir -Filter *.json -ErrorAction SilentlyContinue | Measure-Object).Count -gt 100)
+}
+Check "Lethe got a login token" {
+    (Get-Content $bepLog -Tail 600 -ErrorAction SilentlyContinue) -match "Login token received|login complete"
 }
 
 Write-Host ""
 Write-Host "================ result ================"
-foreach ($k in $results.Keys) { "{0,-28} {1}" -f $k, $results[$k] }
+foreach ($k in $results.Keys) { "{0,-34} {1}" -f $k, $results[$k] }
 $failed = ($results.Values | Where-Object { $_ -ne "PASS" }).Count
-Write-Host ("{0} / {1} 通过" -f ($results.Count - $failed), $results.Count)
+Write-Host ("{0} / {1} passed" -f ($results.Count - $failed), $results.Count)
 
 if ($StopAtEnd) { Stop-Process -Name LimbusCompany -Force -ErrorAction SilentlyContinue }
 if ($failed -gt 0) { exit 1 }
