@@ -104,6 +104,19 @@ internal sealed class ByteCursor
         return unchecked((long)((hi << 32) | lo));
     }
 
+    // ---- endianness-parameterised helpers (SerializedFile metadata follows the header flag) ----
+
+    public ushort ReadUInt16(bool bigEndian) => bigEndian ? ReadUInt16BE() : ReadUInt16LE();
+    public short ReadInt16(bool bigEndian) => unchecked((short)ReadUInt16(bigEndian));
+    public uint ReadUInt32(bool bigEndian) => bigEndian ? ReadUInt32BE() : ReadUInt32LE();
+    public int ReadInt32(bool bigEndian) => unchecked((int)ReadUInt32(bigEndian));
+    public long ReadInt64(bool bigEndian)
+    {
+        Require(8);
+        if (bigEndian) return ReadInt64BE();
+        return ReadInt64LE();
+    }
+
     public byte[] ReadBytes(int count)
     {
         Require(count);

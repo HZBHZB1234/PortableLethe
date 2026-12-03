@@ -55,7 +55,9 @@ Copy-Item $DoorstopDll (Join-Path $staging "winhttp.dll") -Force
 
 # 2. BepInEx framework (no plugins, no generated interop, no caches)
 Copy-Tree (Join-Path $GameDir "BepInEx\core") (Join-Path $staging "BepInEx\core")
-Copy-Tree (Join-Path $GameDir "BepInEx\config") (Join-Path $staging "BepInEx\config")
+# only the core config ships: plugin configs (Lethe.cfg etc.) are created/updated at runtime
+New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\config") | Out-Null
+Copy-Item (Join-Path $GameDir "BepInEx\config\BepInEx.cfg") (Join-Path $staging "BepInEx\config\BepInEx.cfg") -Force
 if (Test-Path (Join-Path $GameDir "BepInEx\unity-libs")) {
     Copy-Tree (Join-Path $GameDir "BepInEx\unity-libs") (Join-Path $staging "BepInEx\unity-libs")
 }
