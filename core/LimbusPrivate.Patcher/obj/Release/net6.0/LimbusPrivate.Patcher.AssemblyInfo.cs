@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("LimbusPrivate.Patcher")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+f5712afaf474d5fdb0f4a78c765274d19718200a")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+9850fb2eea921914bd1c0129773cb7625dff3e6e")]
 [assembly: System.Reflection.AssemblyProductAttribute("LimbusPrivate.Patcher")]
 [assembly: System.Reflection.AssemblyTitleAttribute("LimbusPrivate.Patcher")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

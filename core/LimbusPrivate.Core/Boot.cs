@@ -50,26 +50,24 @@ public static class Boot
 
         ModUpdater.Ensure(cfg, ct);
 
-        // must happen before the chainloader loads plugins: Lethe reads these values
-        // when its ConfigFile is constructed
-        LetheConfig.Ensure(cfg.ServerPort);
-
-        if (cfg.SkipServerStart)
+        if (cfg.SkipServerStart || server is not { } s)
         {
-            Log.Warn("配置 SkipServerStart=true，跳过启动服务端");
+            if (cfg.SkipServerStart) Log.Warn("配置 SkipServerStart=true，跳过启动服务端");
+            // plugins still need a ServerRoot; point them at the configured port
+            LetheConfig.Ensure(cfg.ServerPort);
             return;
         }
 
-        if (server is { } s)
+        // never leave the server behind when the game exits normally
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
-            // never leave the server behind when the game exits normally
-            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-            {
-                try { ServerRunner.KillStale(); } catch { }
-            };
+            try { ServerRunner.KillStale(); } catch { }
+        };
 
-            var ok = ServerRunner.EnsureRunning(s.dir, s.entry, cfg, runtimeDir, ct);
-            if (!ok) Log.Error("服务端未能就绪，游戏可以启动但无法登录私服");
-        }
+        // start first: the actual port may differ from the configured one when it is taken,
+        // and Lethe must be told the port we really listen on (written before plugin load)
+        var port = ServerRunner.EnsureRunning(s.dir, s.entry, cfg, runtimeDir, ct);
+        LetheConfig.Ensure(port ?? cfg.ServerPort);
+        if (port is null) Log.Error("服务端未能就绪，游戏可以启动但无法登录私服");
     }
 }

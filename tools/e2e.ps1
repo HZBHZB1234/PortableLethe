@@ -60,6 +60,20 @@ while ((Get-Date) -lt $deadline) {
 }
 Write-Host ("pipeline finished: {0}" -f $done)
 
+# the chainloader loads ~200 interop assemblies after the pipeline: wait for it instead of
+# sampling once (a fresh install can need 1-2 minutes here)
+$chainDeadline = (Get-Date).AddSeconds([Math]::Min($TimeoutSeconds, 300))
+$chain = $false
+while ((Get-Date) -lt $chainDeadline) {
+    if ((Test-Path $bepLog) -and
+        ((Get-Content $bepLog -Tail 400 -ErrorAction SilentlyContinue) -match "Chainloader startup complete")) {
+        $chain = $true
+        break
+    }
+    Start-Sleep -Seconds 5
+}
+Write-Host ("chainloader complete: {0}" -f $chain)
+
 Check "pipeline finished" { $done }
 Check "server /health" {
     try {
@@ -80,10 +94,7 @@ Check "server bound to loopback only" {
     if (-not $line) { return $false }
     ($line.Line -match "127\.0\.0\.1") -and ($line.Line -notmatch "0\.0\.0\.0|\+|\*")
 }
-Check "BepInEx chainloader" {
-    (Test-Path $bepLog) -and
-        ((Get-Content $bepLog -Tail 400 -ErrorAction SilentlyContinue) -match "Chainloader startup complete")
-}
+Check "BepInEx chainloader" { $chain }
 Check "static data materialized" {
     $dir = Join-Path $GameDir "LimbusPrivate\static\StaticData\static-data"
     (Test-Path $dir) -and

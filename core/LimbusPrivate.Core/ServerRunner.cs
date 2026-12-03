@@ -28,30 +28,56 @@ public static class ServerRunner
         }
     }
 
-    /// <summary>Ensures a healthy server is listening; returns false when it cannot start.</summary>
-    public static bool EnsureRunning(string serverDir, string entry, LauncherConfig cfg, string? runtimeDir,
+    /// <summary>
+    /// First port at or after <paramref name="preferred"/> that we can actually bind.
+    /// Any other process may answer /health on our configured port (another game instance,
+    /// an unrelated dev server), so an occupant is never trusted: we look for a free one.
+    /// </summary>
+    public static int? FindFreePort(int preferred, int attempts = 20)
+    {
+        for (var offset = 0; offset < attempts; offset++)
+        {
+            var port = preferred + offset;
+            try
+            {
+                var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+                listener.Start();
+                listener.Stop();
+                return port;
+            }
+            catch
+            {
+                // in use, try the next one
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Ensures a healthy server is listening; returns the port it listens on.</summary>
+    public static int? EnsureRunning(string serverDir, string entry, LauncherConfig cfg, string? runtimeDir,
                                      CancellationToken ct)
     {
-        var port = cfg.ServerPort;
-
         // deterministic: never reuse a server started by an earlier session (its package
         // may have been replaced since); restarting costs ~1s and removes a whole class
         // of stale-state bugs
         KillStale();
 
-        if (IsHealthy(port))
+        var port = FindFreePort(cfg.ServerPort);
+        if (port is null)
         {
-            // a foreign process is already listening on our port: assume it is fine and
-            // do not fight over it, but say so loudly
-            Log.Warn($"端口 {port} 已被其它进程占用并响应 /health，沿用该服务端");
-            return true;
+            Log.Error($"端口 {cfg.ServerPort}~{cfg.ServerPort + 19} 都被占用，无法启动本地服务端");
+            return null;
         }
+
+        if (port != cfg.ServerPort)
+            Log.Warn($"端口 {cfg.ServerPort} 被占用，改用 {port}");
 
         var entryPath = Path.Combine(serverDir, entry);
         if (!File.Exists(entryPath))
         {
             Log.Error($"服务端可执行文件不存在: {entryPath}");
-            return false;
+            return null;
         }
 
         var logPath = Path.Combine(Paths.LogsDir, "server.log");
@@ -64,7 +90,7 @@ public static class ServerRunner
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        psi.Environment["ASPNETCORE_URLS"] = BaseUrl(port);
+        psi.Environment["ASPNETCORE_URLS"] = BaseUrl(port.Value);
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         psi.Environment["STATIC_DATA_DIR"] = Paths.StaticDir;
         psi.Environment["LIMBUSPRIVATE_ROOT"] = Paths.Root;
@@ -87,7 +113,7 @@ public static class ServerRunner
         catch (Exception ex)
         {
             Log.Error("启动服务端失败", ex);
-            return false;
+            return null;
         }
 
         try { File.WriteAllText(PidFile, process.Id.ToString()); } catch { }
@@ -106,13 +132,13 @@ public static class ServerRunner
             {
                 Log.Error($"服务端在就绪前退出，退出码 {process.ExitCode}；最近日志:");
                 foreach (var line in Tail(logPath, 15)) Log.Error("  " + line);
-                return false;
+                return null;
             }
 
-            if (IsHealthy(port))
+            if (IsHealthy(port.Value))
             {
-                Log.Info($"服务端已就绪: {BaseUrl(port)}");
-                return true;
+                Log.Info($"服务端已就绪: {BaseUrl(port.Value)}");
+                return port;
             }
 
             if (DateTime.UtcNow >= nextReport)
@@ -125,7 +151,7 @@ public static class ServerRunner
         }
 
         Log.Error($"等待服务端就绪超时（{cfg.HealthTimeoutSeconds}s）");
-        return false;
+        return null;
     }
 
     public static void KillStale()
