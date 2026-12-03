@@ -69,6 +69,9 @@ public static class ServerRunner
         psi.Environment["STATIC_DATA_DIR"] = Paths.StaticDir;
         psi.Environment["LIMBUSPRIVATE_ROOT"] = Paths.Root;
         psi.Environment["MOD_FILES_DIR"] = Paths.PluginsDir;
+        // the server resolves the static-data bundle from the local Unity cache, so it
+        // needs to know where the game lives
+        psi.Environment["LIMBUS_GAME_DIR"] = Paths.GameDir;
         if (!string.IsNullOrEmpty(runtimeDir))
         {
             psi.Environment["DOTNET_ROOT"] = runtimeDir;
