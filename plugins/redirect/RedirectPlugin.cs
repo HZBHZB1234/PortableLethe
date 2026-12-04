@@ -30,7 +30,7 @@ namespace LimbusPrivate.Redirect;
 public sealed class RedirectPlugin : BasePlugin
 {
     public const string Guid = "limbusprivate.redirect";
-    public const string Version = "0.2.0";
+    public const string Version = "0.2.1";
 
     private static Harmony _harmony;
 
