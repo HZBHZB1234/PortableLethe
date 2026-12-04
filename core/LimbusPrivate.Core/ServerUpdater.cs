@@ -155,6 +155,18 @@ public static class ServerUpdater
             {
                 var name = Path.GetFileName(dir);
                 if (name == keep || name.EndsWith(".new", StringComparison.OrdinalIgnoreCase)) continue;
+
+                // An older build kept the account database inside its own directory. Deleting
+                // that directory before the database has been moved out would destroy the
+                // player's save, so a directory that still holds one is left alone until the
+                // next launch after a successful migration.
+                if (File.Exists(Path.Combine(dir, "data", "openlethe.db"))
+                    && !File.Exists(ServerRunner.SharedDatabasePath))
+                {
+                    Log.Warn($"保留旧服务端目录 {name}：里面的账号数据库还没迁移到 {ServerRunner.SharedDatabasePath}");
+                    continue;
+                }
+
                 Directory.Delete(dir, true);
             }
         }

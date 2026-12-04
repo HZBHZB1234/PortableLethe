@@ -39,6 +39,12 @@
       <HintPath>$(Interop)\UnityEngine.UnityWebRequestModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- every generated interop type derives from Il2CppSystem.Object; calling a method
+         (UnityWebRequest.Abort) needs the declaring assembly at compile time -->
+    <Reference Include="Il2Cppmscorlib">
+      <HintPath>$(Interop)\Il2Cppmscorlib.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
 </Project>

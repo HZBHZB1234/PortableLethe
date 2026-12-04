@@ -53,6 +53,47 @@ public sealed class LauncherConfig
     /// <summary>How long to wait for the server to answer /health.</summary>
     public int HealthTimeoutSeconds { get; set; } = 120;
 
+    /// <summary>
+    /// What the local server does when the game asks for an asset this machine does not have:
+    /// "cdn" (default) fetches it from the official CDN and streams it through, "local" answers
+    /// 404 so nothing but the mod list ever leaves the machine.
+    /// </summary>
+    public string AssetFetchMode { get; set; } = "cdn";
+
+    /// <summary>
+    /// Where a missing asset is fetched from in "cdn" mode. Point it at a mirror when the
+    /// official CDN is unreachable.
+    /// </summary>
+    public string AssetCdnBase { get; set; } = "https://download.limbuscompanycdn.org";
+
+    /// <summary>
+    /// Value sent as X-Requested-With when fetching a missing asset: the CDN answers 403 to
+    /// anything else, and checks it exactly. Only needs touching if the gate value rotates
+    /// (the server logs the hint when it sees a 403).
+    /// </summary>
+    public string AssetCdnHeader { get; set; } = "this_is_header_value";
+
+    /// <summary>
+    /// What the local server answers for the Addressables catalog:
+    /// "bundled" (default) replays the copy the Steam install carries, which makes the client
+    /// consider itself up to date; "cdn" hands out the CDN's newest catalog so the client offers
+    /// the content update. "cdn" needs the network and is ignored in AssetFetchMode=local.
+    /// </summary>
+    public string AssetCatalogSource { get; set; } = "bundled";
+
+    /// <summary>
+    /// Whether the redirect plugin routes bundle requests to the local server at all. True keeps
+    /// them off third-party mirrors (Lethe rewrites the CDN hosts) and lets the server add the
+    /// CDN's gate header on a miss; false leaves bundle URLs exactly as the catalog wrote them.
+    /// </summary>
+    public bool AssetBundleProxy { get; set; } = true;
+
+    /// <summary>
+    /// Whether the in-game redirect plugin aborts requests to hosts it does not know about.
+    /// True keeps the game off the wider internet; false lets everything through.
+    /// </summary>
+    public bool BlockUnknownHosts { get; set; } = true;
+
     /// <summary>Hook mods may need the server to be up first; keep false unless debugging.</summary>
     public bool SkipServerStart { get; set; }
 
