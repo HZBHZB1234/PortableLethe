@@ -1,7 +1,7 @@
 # build outputs
 doorstop/build/windows/
-core/bin/
-core/obj/
+core/**/bin/
+core/**/obj/
 core/UnityData/bin/
 core/UnityData/obj/
 core/UnityData/build/
