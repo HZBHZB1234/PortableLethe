@@ -8,12 +8,15 @@ public static class Http
 {
     public static readonly HttpClient Client = CreateClient();
 
-    private static HttpClient CreateClient()
+    /// <summary>Same client but without following redirects (used to read the signed CDN URL).</summary>
+    public static readonly HttpClient NoRedirect = CreateClient(followRedirects: false);
+
+    private static HttpClient CreateClient(bool followRedirects = true)
     {
         var handler = new HttpClientHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = true,
+            AllowAutoRedirect = followRedirects,
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(30) };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("LimbusPrivate/0.1 (+https://github.com/HZBHZB1234)");

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace LimbusPrivate.Core;
 
@@ -9,6 +10,99 @@ namespace LimbusPrivate.Core;
 public static class ServerRunner
 {
     private static string PidFile => Path.Combine(Paths.StateDir, "server.pid");
+
+    // ---- job object: the server must die with the game, even on a force-kill ----
+    // Without this a killed game (or a Steam "stop") leaves the server running, which
+    // makes Steam refuse the next launch with AppError_16 until the orphan is removed.
+    private const uint JobObjectExtendedLimitInformation = 9;
+    private const uint JobObjectLimitKillOnJobClose = 0x2000;
+
+    private static IntPtr _job;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobBasicLimit
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobIoCounters
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JobExtendedLimit
+    {
+        public JobBasicLimit BasicLimitInformation;
+        public JobIoCounters IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateJobObjectW(IntPtr attributes, string? name);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool SetInformationJobObject(IntPtr job, uint infoClass, IntPtr info, uint length);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+    /// <summary>Job whose handle is closed with this process — the children die with us.</summary>
+    private static IntPtr EnsureJob()
+    {
+        if (_job != IntPtr.Zero) return _job;
+        try
+        {
+            var job = CreateJobObjectW(IntPtr.Zero, null);
+            if (job == IntPtr.Zero) return IntPtr.Zero;
+
+            var info = new JobExtendedLimit
+            {
+                BasicLimitInformation = new JobBasicLimit { LimitFlags = JobObjectLimitKillOnJobClose },
+            };
+
+            var size = Marshal.SizeOf<JobExtendedLimit>();
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(info, buffer, false);
+                if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, buffer, (uint)size))
+                {
+                    Log.Warn("SetInformationJobObject 失败，服务端可能残留");
+                    return IntPtr.Zero;
+                }
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+
+            _job = job;
+            return job;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"创建 job 失败: {ex.Message}");
+            return IntPtr.Zero;
+        }
+    }
 
     public static string BaseUrl(int port) => $"http://127.0.0.1:{port}";
 
@@ -117,6 +211,21 @@ public static class ServerRunner
         }
 
         try { File.WriteAllText(PidFile, process.Id.ToString()); } catch { }
+
+        // tie the server's lifetime to this process: a force-killed game must not leave it behind
+        var job = EnsureJob();
+        if (job != IntPtr.Zero)
+        {
+            try
+            {
+                if (!AssignProcessToJobObject(job, process.Handle))
+                    Log.Warn("AssignProcessToJobObject 失败，服务端可能残留");
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"绑定 job 失败: {ex.Message}");
+            }
+        }
 
         var writer = new StreamWriter(logPath, append: false) { AutoFlush = true };
         process.OutputDataReceived += (_, e) => { if (e.Data is not null) writer.WriteLine(e.Data); };

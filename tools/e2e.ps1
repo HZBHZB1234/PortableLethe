@@ -40,6 +40,22 @@ $bepLog = Join-Path $GameDir "BepInEx\LogOutput.log"
 
 if (-not $NoLaunch) {
     Stop-Process -Name LimbusCompany -Force -ErrorAction SilentlyContinue
+    Get-Process LimbusCompany -ErrorAction SilentlyContinue | Wait-Process -Timeout 20 -ErrorAction SilentlyContinue
+
+    # rotate logs: the waits below match log markers, and a previous run's marker would let
+    # them return before this launch has actually done anything
+    foreach ($log in @($boot, $serverLog, $bepLog)) {
+        for ($i = 0; $i -lt 20; $i++) {
+            try {
+                if (Test-Path $log) { Move-Item $log ($log + ".prev") -Force }
+                break
+            }
+            catch {
+                Start-Sleep -Milliseconds 500
+            }
+        }
+    }
+
     Start-Sleep -Seconds 2
     # MUST go through Steam: LimbusCompany.exe exits with 53 (SteamAPI_RestartAppIfNecessary)
     # when started directly.
@@ -101,7 +117,16 @@ Check "static data materialized" {
         ((Get-ChildItem $dir -Filter *.json -ErrorAction SilentlyContinue | Measure-Object).Count -gt 100)
 }
 Check "Lethe got a login token" {
-    (Get-Content $bepLog -Tail 600 -ErrorAction SilentlyContinue) -match "Login token received|login complete"
+    # Lethe only logs this once the title screen is up, which can be a while after the
+    # chainloader; sample with a deadline instead of a single read.
+    $deadline = (Get-Date).AddSeconds(180)
+    while ((Get-Date) -lt $deadline) {
+        if ((Get-Content $bepLog -Tail 800 -ErrorAction SilentlyContinue) -match "Login token received|login complete") {
+            return $true
+        }
+        Start-Sleep -Seconds 3
+    }
+    return $false
 }
 
 Write-Host ""

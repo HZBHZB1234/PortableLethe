@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("LimbusPrivate.Core")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+458da3ab060b16a6739e79523bccd857e3266378")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+6f2574ef453ab0f3a0526a37dd5d74f1beebc0ad")]
 [assembly: System.Reflection.AssemblyProductAttribute("LimbusPrivate.Core")]
 [assembly: System.Reflection.AssemblyTitleAttribute("LimbusPrivate.Core")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

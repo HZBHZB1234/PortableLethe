@@ -48,7 +48,21 @@ public static class Boot
             Log.Error("服务端不可用，跳过启动；模组仍会同步");
         }
 
-        ModUpdater.Ensure(cfg, ct);
+        var mods = ModUpdater.Ensure(cfg, ct);
+        if (!mods.Ok)
+        {
+            // Without these the private server cannot be used at all: refuse the launch with a
+            // message instead of dropping the player into a game that will not log in.
+            var missing = string.Join(", ", mods.Missing);
+            var tried = cfg.ModsBaseUrl.TrimEnd('/');
+            Fatal.Stop(
+                "LimbusPrivate 无法启动私服",
+                $"缺少必需模组：{missing}\n\n" +
+                $"尝试过的地址：{tried}\n" +
+                $"也可以手动把它们放到：\n{Paths.PluginsDir}\n\n" +
+                $"如果是网络原因（国内直连 Discord 受限），请在本窗口确认后重试；\n" +
+                $"详细原因见日志：\n{Path.Combine(Paths.LogsDir, "boot.log")}");
+        }
 
         if (cfg.SkipServerStart || server is not { } s)
         {

@@ -22,6 +22,19 @@ public sealed class LauncherConfig
     /// <summary>Mod file names to keep in sync. Empty file name disables sync.</summary>
     public List<string> Mods { get; set; } = new() { "Lethe.dll", "ModularSkillScripts.dll", "motions.dll" };
 
+    /// <summary>
+    /// Diagnostic switch: force the Discord empty-SNI channel even when the normal path works.
+    /// Used to verify that channel on a machine that already has a proxy.
+    /// </summary>
+    public bool DebugForceDiscordMods { get; set; }
+
+    /// <summary>
+    /// Mods without which a private-server launch is pointless. If one of these is still
+    /// missing after the sync attempt, the launch is refused with a message instead of
+    /// dropping the player into a game that cannot log in.
+    /// </summary>
+    public List<string> RequiredMods { get; set; } = new() { "Lethe.dll" };
+
     /// <summary>auto | proxy | direct</summary>
     public string AccelMode { get; set; } = "auto";
 

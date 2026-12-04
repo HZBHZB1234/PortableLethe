@@ -1,12 +1,25 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace LimbusPrivate.Core;
+
+/// <summary>What the mod sync produced, so the caller can decide whether to launch at all.</summary>
+public sealed class ModSyncResult
+{
+    /// <summary>Required mods that are still absent after the sync attempt.</summary>
+    public List<string> Missing { get; } = new();
+
+    public bool Ok => Missing.Count == 0;
+}
 
 /// <summary>
 /// Keeps the few common mods (Lethe.dll and friends) in sync with the Lethe cloud.
 /// Uses ETag so an unchanged mod costs one conditional request. Runs before the
 /// chainloader scans BepInEx/plugins, so an updated mod is loaded this launch.
+///
+/// The cloud redirects to a signed Discord attachment URL, which is unreachable from mainland
+/// China; that case falls through to <see cref="DiscordCdn"/> (empty-SNI anycast fetch).
 /// </summary>
 public static class ModUpdater
 {
@@ -19,23 +32,41 @@ public static class ModUpdater
 
     private static string StateFile => Path.Combine(Paths.StateDir, "mods.json");
 
-    public static void Ensure(LauncherConfig cfg, CancellationToken ct)
+    public static ModSyncResult Ensure(LauncherConfig cfg, CancellationToken ct)
     {
-        if (cfg.Mods.Count == 0) return;
+        var result = new ModSyncResult();
+        if (cfg.Mods.Count == 0)
+        {
+            CollectMissing(cfg, result);
+            return result;
+        }
+
         Directory.CreateDirectory(Paths.PluginsDir);
 
         var state = ReadState();
         var dirty = false;
+        var forceDiscord = cfg.DebugForceDiscordMods ||
+                           Environment.GetEnvironmentVariable("LIMBUS_FORCE_DISCORD") == "1";
 
         foreach (var name in cfg.Mods)
         {
             if (string.IsNullOrWhiteSpace(name)) continue;
-            var url = cfg.ModsBaseUrl.TrimEnd('/') + "/" + name;
-            var target = Path.Combine(Paths.PluginsDir, name);
 
+            var target = Path.Combine(Paths.PluginsDir, name);
             state.TryGetValue(name, out var known);
+
             try
             {
+                if (forceDiscord)
+                {
+                    if (!TryDiscordChannel(cfg, name, target, ct))
+                        throw new IOException("Discord 通道下载失败");
+                    state[name] = new Entry { At = DateTime.UtcNow, Size = new FileInfo(target).Length };
+                    dirty = true;
+                    continue;
+                }
+
+                var url = cfg.ModsBaseUrl.TrimEnd('/') + "/" + name;
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 if (known?.ETag is { Length: > 0 } etag && File.Exists(target))
                     request.Headers.TryAddWithoutValidation("If-None-Match", etag);
@@ -53,23 +84,99 @@ public static class ModUpdater
                 response.EnsureSuccessStatusCode();
 
                 var bytes = response.Content.ReadAsByteArrayAsync(ct).GetAwaiter().GetResult();
+                if (bytes.Length == 0) throw new IOException("下载到 0 字节");
+
                 var tmp = target + ".tmp";
                 File.WriteAllBytes(tmp, bytes);
                 ReplaceFile(tmp, target);
 
-                var newTag = response.Headers.ETag?.Tag;
-                state[name] = new Entry { ETag = newTag, Size = bytes.Length, At = DateTime.UtcNow };
+                state[name] = new Entry
+                {
+                    ETag = response.Headers.ETag?.Tag,
+                    Size = bytes.Length,
+                    At = DateTime.UtcNow,
+                };
                 dirty = true;
                 Log.Info($"模组已更新: {name} ({bytes.Length / 1024} KB)");
             }
             catch (Exception ex)
             {
-                // a missing/offline cloud must never stop the launch
                 Log.Warn($"模组同步失败 {name}: {ex.Message}");
+
+                if (forceDiscord) continue;
+                if (TryDiscordChannel(cfg, name, target, ct))
+                {
+                    state[name] = new Entry { At = DateTime.UtcNow, Size = new FileInfo(target).Length };
+                    dirty = true;
+                }
             }
         }
 
         if (dirty) WriteState(state);
+        CollectMissing(cfg, result);
+        return result;
+    }
+
+    /// <summary>
+    /// The cloud answers with a 307 to a signed Discord URL. Resolve that redirect ourselves and
+    /// fetch it through the empty-SNI channel.
+    /// </summary>
+    private static bool TryDiscordChannel(LauncherConfig cfg, string name, string target, CancellationToken ct)
+    {
+        try
+        {
+            var modsUrl = cfg.ModsBaseUrl.TrimEnd('/') + "/" + name;
+            Log.Info($"尝试 Discord 直连通道: {name}");
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TimeSpan.FromSeconds(25));
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, modsUrl);
+            request.Headers.Range = new RangeHeaderValue(0, 0);
+
+            using var response = Http.NoRedirect
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token)
+                .GetAwaiter().GetResult();
+
+            var location = response.Headers.Location;
+            if (location is null)
+            {
+                Log.Warn($"[discord] {name}: 云端未返回跳转地址（HTTP {(int)response.StatusCode}）");
+                return false;
+            }
+
+            var signed = location.IsAbsoluteUri ? location : new Uri(new Uri(modsUrl), location);
+            if (!DiscordCdn.Accepts(signed.ToString()))
+            {
+                Log.Warn($"[discord] {name}: 跳转目标不是 Discord CDN ({signed.Host})");
+                return false;
+            }
+
+            var staging = target + ".dcpart";
+            if (!DiscordCdn.TryDownload(signed.ToString(), staging, message => Log.Info(message)))
+            {
+                try { File.Delete(staging); } catch { }
+                return false;
+            }
+
+            ReplaceFile(staging, target);
+            Log.Info($"模组已更新（Discord 通道）: {name} ({new FileInfo(target).Length / 1024} KB)");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[discord] {name}: 通道失败 {ex.Message}");
+            return false;
+        }
+    }
+
+    private static void CollectMissing(LauncherConfig cfg, ModSyncResult result)
+    {
+        foreach (var name in cfg.RequiredMods)
+        {
+            if (string.IsNullOrWhiteSpace(name)) continue;
+            if (!File.Exists(Path.Combine(Paths.PluginsDir, name))) result.Missing.Add(name);
+        }
     }
 
     private static void ReplaceFile(string source, string target)
