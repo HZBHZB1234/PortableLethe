@@ -106,6 +106,49 @@ public static class ServerRunner
 
     public static string BaseUrl(int port) => $"http://127.0.0.1:{port}";
 
+    /// <summary>
+    /// Account data lives here - outside `server/&lt;version&gt;/` - so a server package update cannot
+    /// take it with it. The updater deletes every other version directory, which is exactly what
+    /// used to wipe the account (and make the tutorial start over) on every update.
+    /// </summary>
+    public static string SharedDatabasePath => Path.Combine(Paths.Root, "data", "openlethe.db");
+
+    /// <summary>
+    /// One-time move of an account database left behind by an older build, which kept it inside
+    /// the versioned server directory. The newest legacy copy wins; WAL/SHM must travel with it,
+    /// or SQLite would replay a truncated log against a different file.
+    /// </summary>
+    public static void MigrateSharedDatabase()
+    {
+        try
+        {
+            var shared = SharedDatabasePath;
+            if (File.Exists(shared) || !Directory.Exists(Paths.ServerDir)) return;
+
+            var legacy = Directory.GetDirectories(Paths.ServerDir)
+                .Select(dir => Path.Combine(dir, "data", "openlethe.db"))
+                .Where(File.Exists)
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+            if (legacy is null) return;
+
+            Directory.CreateDirectory(Path.GetDirectoryName(shared)!);
+            File.Copy(legacy, shared);
+            foreach (var suffix in new[] { "-wal", "-shm" })
+            {
+                if (File.Exists(legacy + suffix))
+                    File.Copy(legacy + suffix, shared + suffix, overwrite: true);
+            }
+
+            Log.Info($"账号数据库已迁移到 {shared}（原本在服务端版本目录里）");
+        }
+        catch (Exception ex)
+        {
+            // never fatal: a failed move only means this launch starts from a fresh account
+            Log.Warn($"迁移旧账号数据库失败（服务端仍会启动）: {ex.Message}");
+        }
+    }
+
     public static bool IsHealthy(int port)
     {
         try
@@ -157,6 +200,10 @@ public static class ServerRunner
         // of stale-state bugs
         KillStale();
 
+        // now that nothing holds the old file: pull an older build's account database out of the
+        // versioned directory before the updater deletes that directory
+        MigrateSharedDatabase();
+
         var port = FindFreePort(cfg.ServerPort);
         if (port is null)
         {
@@ -189,9 +236,21 @@ public static class ServerRunner
         psi.Environment["STATIC_DATA_DIR"] = Paths.StaticDir;
         psi.Environment["LIMBUSPRIVATE_ROOT"] = Paths.Root;
         psi.Environment["MOD_FILES_DIR"] = Paths.PluginsDir;
+        // The account database must outlive the server package. The server's default puts it
+        // under its own (versioned) directory, so every package update used to start from an
+        // empty account - which the player experiences as "my progress and the tutorial reset".
+        psi.Environment["DbPath"] = SharedDatabasePath;
+        psi.Environment["AssetCatalogSource"] = cfg.AssetCatalogSource;
         // the server resolves the static-data bundle from the local Unity cache, so it
         // needs to know where the game lives
         psi.Environment["LIMBUS_GAME_DIR"] = Paths.GameDir;
+        // assets the machine does not carry: "cdn" streams them from the official CDN,
+        // "local" refuses - the start page exposes both.
+        psi.Environment["AssetFetchMode"] = cfg.AssetFetchMode;
+        if (!string.IsNullOrWhiteSpace(cfg.AssetCdnBase))
+            psi.Environment["AssetCdnBase"] = cfg.AssetCdnBase;
+        if (!string.IsNullOrWhiteSpace(cfg.AssetCdnHeader))
+            psi.Environment["AssetCdnHeader"] = cfg.AssetCdnHeader;
         if (!string.IsNullOrEmpty(runtimeDir))
         {
             psi.Environment["DOTNET_ROOT"] = runtimeDir;
