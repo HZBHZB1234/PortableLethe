@@ -45,6 +45,10 @@ $coreDll = Join-Path $PatcherDir "LimbusPrivate.Core\bin\Release\net6.0\LimbusPr
 $patcherDll = Join-Path $PatcherDir "LimbusPrivate.Patcher\bin\Release\net6.0\LimbusPrivate.Patcher.dll"
 if (-not (Test-Path $coreDll)) { throw "core not built: $coreDll (dotnet build core\LimbusPrivate.Patcher -c Release)" }
 if (-not (Test-Path $patcherDll)) { throw "patcher not built: $patcherDll" }
+$redirectDll = Join-Path $here "..\plugins\redirect\bin\Release\net6.0\LimbusPrivate.Redirect.dll"
+if (-not (Test-Path $redirectDll)) {
+    throw "redirect plugin not built: $redirectDll (dotnet build plugins\redirect -c Release; needs BepInEx\interop from a first game run)"
+}
 
 $staging = Join-Path $OutDir "staging"
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
@@ -64,7 +68,10 @@ if (Test-Path (Join-Path $GameDir "BepInEx\unity-libs")) {
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\plugins") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\patchers") | Out-Null
 
-# 3. our managed core, loaded by the preloader before plugins
+# 3b. our in-process URL redirect plugin: points the game's API traffic at the single local port
+Copy-Item $redirectDll (Join-Path $staging "BepInEx\plugins\LimbusPrivate.Redirect.dll") -Force
+
+# 4. our managed core, loaded by the preloader before plugins
 Copy-Item $coreDll (Join-Path $staging "BepInEx\patchers\LimbusPrivate.Core.dll") -Force
 Copy-Item $patcherDll (Join-Path $staging "BepInEx\patchers\LimbusPrivate.Patcher.dll") -Force
 

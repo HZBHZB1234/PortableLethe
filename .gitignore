@@ -25,3 +25,10 @@ _gamestate/
 # local fake-server fixture for pipeline testing
 _fake/
 
+# redirect plugin build outputs
+plugins/redirect/bin/
+plugins/redirect/obj/
+
+# local diagnostics (decompiled Lethe, request-capture rig, screenshots)
+_capture/
+_lethe_src/
