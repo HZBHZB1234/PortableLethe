@@ -35,39 +35,54 @@ public static class ServerUpdater
     public static (string dir, string entry)? Ensure(LauncherConfig cfg, Route route, CancellationToken ct)
     {
         var state = ReadState();
-        if (state is not null)
-        {
-            var installed = Path.Combine(Paths.ServerDir, state.Version);
-            var entryPath = Path.Combine(installed, state.Entry);
-            if (File.Exists(entryPath))
-            {
-                Log.Info($"服务端已就绪: {state.Version}");
-                TryFetchManifestInBackground(cfg, route, ct);
-                return (installed, state.Entry);
-            }
-        }
+        var installedDir = state is null ? null : Path.Combine(Paths.ServerDir, state.Version);
+        var installedEntry = installedDir is null ? null : Path.Combine(installedDir, state!.Entry);
+        var haveInstalled = installedEntry is not null && File.Exists(installedEntry);
 
-        ServerManifest? manifest;
+        // Always ask for the manifest, synchronously: an update has to apply to THIS launch, so a
+        // stale package can never be the one that gets started. The request has its own short
+        // timeout, so a slow or offline network costs seconds at worst.
+        ServerManifest? manifest = null;
         try
         {
-            manifest = FetchManifest(cfg, route, ct);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            // short fuse: a slow or blocked manifest costs a few seconds, never the launch
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            manifest = FetchManifest(cfg, route, cts.Token);
         }
         catch (Exception ex)
         {
+            if (haveInstalled)
+            {
+                Log.Warn($"获取服务端清单失败，沿用已安装版本 {state!.Version}: {ex.Message}");
+                return (installedDir!, state!.Entry);
+            }
+
             Log.Error("获取服务端清单失败", ex);
             return null;
         }
 
         if (manifest is null || string.IsNullOrWhiteSpace(manifest.Url))
         {
+            if (haveInstalled)
+            {
+                Log.Warn("服务端清单无效（缺少 url），沿用已安装版本");
+                return (installedDir!, state!.Entry);
+            }
+
             Log.Error("服务端清单无效（缺少 url）");
             return null;
         }
 
-        if (state is not null && state.Version == manifest.Version)
+        if (haveInstalled && state!.Version == manifest.Version)
         {
-            Log.Warn($"服务端状态与清单一致但文件缺失，重新安装 {manifest.Version}");
+            Log.Info($"服务端已是最新: {manifest.Version}");
+            CleanupOldVersions(manifest.Version);
+            return (installedDir!, state.Entry);
         }
+
+        if (haveInstalled)
+            Log.Info($"发现服务端新版本 {manifest.Version}（当前 {state!.Version}），现在更新");
 
         var dir = Path.Combine(Paths.ServerDir, manifest.Version);
         var entry = Path.Combine(dir, manifest.Entry);
@@ -114,26 +129,6 @@ public static class ServerUpdater
         Log.Info($"读取服务端清单: {url}");
         var json = Http.GetStringAsync(url, ct).GetAwaiter().GetResult();
         return JsonSerializer.Deserialize<ServerManifest>(json, ServerManifest.JsonOptions);
-    }
-
-    /// <summary>Checks for a newer release without blocking startup.</summary>
-    private static void TryFetchManifestInBackground(LauncherConfig cfg, Route route, CancellationToken ct)
-    {
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                var json = await Http.GetStringAsync(route.Wrap(cfg.ServerManifestUrl), ct).ConfigureAwait(false);
-                var manifest = JsonSerializer.Deserialize<ServerManifest>(json, ServerManifest.JsonOptions);
-                var current = ReadState();
-                if (manifest is not null && current is not null && manifest.Version != current.Version)
-                    Log.Info($"发现服务端新版本 {manifest.Version}（当前 {current.Version}），下次启动更新");
-            }
-            catch
-            {
-                // offline is fine
-            }
-        }, ct);
     }
 
     private static State? ReadState()

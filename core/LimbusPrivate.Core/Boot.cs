@@ -54,7 +54,7 @@ public static class Boot
         {
             if (cfg.SkipServerStart) Log.Warn("配置 SkipServerStart=true，跳过启动服务端");
             // plugins still need a ServerRoot; point them at the configured port
-            LetheConfig.Ensure(cfg.ServerPort);
+            LetheConfig.Ensure(cfg.ServerPort, haveToken: false);
             return;
         }
 
@@ -67,7 +67,15 @@ public static class Boot
         // start first: the actual port may differ from the configured one when it is taken,
         // and Lethe must be told the port we really listen on (written before plugin load)
         var port = ServerRunner.EnsureRunning(s.dir, s.entry, cfg, runtimeDir, ct);
-        LetheConfig.Ensure(port ?? cfg.ServerPort);
-        if (port is null) Log.Error("服务端未能就绪，游戏可以启动但无法登录私服");
+        if (port is null)
+        {
+            LetheConfig.Ensure(cfg.ServerPort, haveToken: false);
+            Log.Error("服务端未能就绪，游戏可以启动但无法登录私服");
+            return;
+        }
+
+        // a token in LETHE_TOKEN is what keeps Lethe from opening a browser window
+        var token = LetheAuth.FetchToken(port.Value);
+        LetheConfig.Ensure(port.Value, haveToken: token is not null);
     }
 }

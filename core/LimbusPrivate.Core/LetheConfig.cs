@@ -11,7 +11,12 @@ public static class LetheConfig
 {
     private const string Section = "[General]";
 
-    public static void Ensure(int port)
+    /// <summary>
+    /// <paramref name="haveToken"/> tells Lethe where the credential comes from: with a token in
+    /// LETHE_TOKEN the browser login is skipped; without one we ask it to run the browser flow
+    /// against ServerRoot (the only other way to sign in on a private server).
+    /// </summary>
+    public static void Ensure(int port, bool haveToken)
     {
         var path = Path.Combine(Paths.BepInExDir, "config", "Lethe.cfg");
         var serverRoot = ServerRunner.BaseUrl(port);
@@ -27,12 +32,10 @@ public static class LetheConfig
                 lines.Insert(0, Section);
 
             SetKey(lines, "ServerRoot", serverRoot);
-            // no official launcher token exists in our launch path: do the login
-            // handshake against ServerRoot instead of the official server
-            SetKey(lines, "IgnoreLauncherToken", "true");
+            SetKey(lines, "IgnoreLauncherToken", haveToken ? "false" : "true");
 
             File.WriteAllLines(path, lines, new UTF8Encoding(false));
-            Log.Info($"Lethe.cfg 指向本机服务端: {serverRoot}");
+            Log.Info($"Lethe.cfg 指向本机服务端: {serverRoot}（登录方式: {(haveToken ? "本地令牌" : "浏览器")}）");
         }
         catch (Exception ex)
         {
