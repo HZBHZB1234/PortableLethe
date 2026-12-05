@@ -34,6 +34,41 @@ function Check([string]$name, [scriptblock]$test) {
     }
 }
 
+# Waits for a marker line, reading only what has been appended since the previous read.
+# The old waits sampled `Get-Content -Tail <magic>` every 5 s, so a burst of log lines could push
+# the marker out of the tail window and turn a successful run into a failure. A 256 ms interval and
+# a byte offset have neither problem; a truncated/rotated file restarts the offset at zero.
+function Wait-LogMarker([string]$Path, [string]$Pattern, [int]$TimeoutSeconds) {
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $offset = 0L
+    $carry = ""
+    while ((Get-Date) -lt $deadline) {
+        if (Test-Path $Path) {
+            try {
+                $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open,
+                    [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+                try {
+                    if ($stream.Length -lt $offset) { $offset = 0 }
+                    [void]$stream.Seek($offset, [System.IO.SeekOrigin]::Begin)
+                    $reader = New-Object System.IO.StreamReader($stream)
+                    $text = $carry + $reader.ReadToEnd()
+                    $offset = $stream.Position
+                    $reader.Dispose()
+                }
+                finally { $stream.Dispose() }
+
+                if ($text -match $Pattern) { return $true }
+                $carry = if ($text.Length -gt 256) { $text.Substring($text.Length - 256) } else { $text }
+            }
+            catch {
+                # transiently unreadable (the game is writing): try again on the next tick
+            }
+        }
+        Start-Sleep -Milliseconds 256
+    }
+    return $false
+}
+
 $boot = Join-Path $GameDir "PortableLethe\logs\boot.log"
 $serverLog = Join-Path $GameDir "PortableLethe\logs\server.log"
 $bepLog = Join-Path $GameDir "BepInEx\LogOutput.log"
@@ -65,29 +100,12 @@ if (-not $NoLaunch) {
     & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here "click-page.ps1") -Id 1002 -TimeoutSeconds 150
 }
 
-$deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-$done = $false
-while ((Get-Date) -lt $deadline) {
-    if (Test-Path $boot) {
-        $tail = Get-Content $boot -Tail 40 -ErrorAction SilentlyContinue
-        if ($tail -match "启动前流程完成") { $done = $true; break }
-    }
-    Start-Sleep -Seconds 5
-}
+$done = Wait-LogMarker $boot "启动前流程完成" $TimeoutSeconds
 Write-Host ("pipeline finished: {0}" -f $done)
 
 # the chainloader loads ~200 interop assemblies after the pipeline: wait for it instead of
 # sampling once (a fresh install can need 1-2 minutes here)
-$chainDeadline = (Get-Date).AddSeconds([Math]::Min($TimeoutSeconds, 300))
-$chain = $false
-while ((Get-Date) -lt $chainDeadline) {
-    if ((Test-Path $bepLog) -and
-        ((Get-Content $bepLog -Tail 400 -ErrorAction SilentlyContinue) -match "Chainloader startup complete")) {
-        $chain = $true
-        break
-    }
-    Start-Sleep -Seconds 5
-}
+$chain = Wait-LogMarker $bepLog "Chainloader startup complete" ([Math]::Min($TimeoutSeconds, 300))
 Write-Host ("chainloader complete: {0}" -f $chain)
 
 Check "pipeline finished" { $done }
@@ -118,15 +136,8 @@ Check "static data materialized" {
 }
 Check "Lethe got a login token" {
     # Lethe only logs this once the title screen is up, which can be a while after the
-    # chainloader; sample with a deadline instead of a single read.
-    $deadline = (Get-Date).AddSeconds(180)
-    while ((Get-Date) -lt $deadline) {
-        if ((Get-Content $bepLog -Tail 800 -ErrorAction SilentlyContinue) -match "Login token received|login complete") {
-            return $true
-        }
-        Start-Sleep -Seconds 3
-    }
-    return $false
+    # chainloader; wait for the marker instead of re-reading the file every few seconds.
+    Wait-LogMarker $bepLog "Login token received|login complete" 180
 }
 
 Write-Host ""
