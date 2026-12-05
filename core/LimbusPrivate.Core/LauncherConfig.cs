@@ -9,6 +9,18 @@ namespace LimbusPrivate.Core;
 /// </summary>
 public sealed class LauncherConfig
 {
+    /// <summary>Check and download the newest version on every launch (the default).</summary>
+    public const string PolicyAuto = "auto";
+
+    /// <summary>Keep whatever is installed; only fetch once if the file is missing.</summary>
+    public const string PolicyHold = "hold";
+
+    /// <summary>The framework does not check, fetch or replace this file at all.</summary>
+    public const string PolicyUntracked = "untracked";
+
+    /// <summary>Mods that may never be untracked: without them a private-server launch is pointless.</summary>
+    private static readonly string[] AlwaysTracked = { "Lethe.dll" };
+
     /// <summary>Loopback port the local server listens on.</summary>
     public int ServerPort { get; set; } = 5180;
 
@@ -99,6 +111,71 @@ public sealed class LauncherConfig
 
     [JsonIgnore] public string? LoadedFrom { get; private set; }
 
+    /// <summary>
+    /// Keys this class does not model - including the per-mod policy keys
+    /// (<c>ModPolicy.&lt;file name&gt;</c>). Kept so a save does not drop what the start page
+    /// wrote, and so the mod list stays data rather than code.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> Extra { get; set; } = new();
+
+    /// <summary>
+    /// The update policy for one mod file: <see cref="PolicyAuto"/>, <see cref="PolicyHold"/> or
+    /// <see cref="PolicyUntracked"/>.
+    ///
+    /// Two rules override what the file says, because breaking them leaves the launch broken:
+    /// a required mod may never be untracked (it would then be missing and the launch refused),
+    /// and `Lethe.dll` is required by definition (the client cannot log in without it). Both are
+    /// coerced to auto and reported, rather than silently ignored.
+    /// </summary>
+    public string PolicyOf(string mod)
+    {
+        var key = "ModPolicy." + mod;
+        var policy = Extra is not null && Extra.TryGetValue(key, out var value)
+                     && value.ValueKind == JsonValueKind.String
+            ? (value.GetString() ?? "").Trim().ToLowerInvariant()
+            : PolicyAuto;
+
+        if (policy is not (PolicyAuto or PolicyHold or PolicyUntracked))
+        {
+            Log.Warn($"模组策略 {mod}=\"{policy}\" 不是 auto/hold/untracked，按 auto 处理");
+            return PolicyAuto;
+        }
+
+        if (policy == PolicyUntracked && IsAlwaysTracked(mod))
+        {
+            Log.Warn($"模组 {mod} 是必需模组，不能设为不追踪，按 auto 处理");
+            return PolicyAuto;
+        }
+
+        return policy;
+    }
+
+    /// <summary>Stores a policy in memory; the caller decides when to <see cref="Save"/>.</summary>
+    public void SetPolicy(string mod, string policy)
+    {
+        Extra["ModPolicy." + mod] = JsonSerializer.SerializeToElement(
+            policy == PolicyUntracked && IsAlwaysTracked(mod) ? PolicyAuto : policy);
+    }
+
+    private bool IsAlwaysTracked(string mod) =>
+        AlwaysTracked.Any(m => string.Equals(m, mod, StringComparison.OrdinalIgnoreCase))
+        || (RequiredMods ?? new()).Any(m => string.Equals(m, mod, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Rewrites every policy key of a tracked mod to its effective value, so a hand-edited file
+    /// (garbage value, or an untracked required mod) is corrected on disk at the next save
+    /// instead of being coerced forever at read time.
+    /// </summary>
+    private void NormalizePolicies()
+    {
+        foreach (var mod in Mods ?? new())
+        {
+            if (string.IsNullOrWhiteSpace(mod)) continue;
+            SetPolicy(mod, PolicyOf(mod));
+        }
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -116,6 +193,7 @@ public sealed class LauncherConfig
                 var cfg = JsonSerializer.Deserialize<LauncherConfig>(
                               File.ReadAllText(Paths.ConfigPath), JsonOptions) ?? new LauncherConfig();
                 cfg.LoadedFrom = Paths.ConfigPath;
+                cfg.NormalizePolicies();
                 return cfg;
             }
         }

@@ -48,6 +48,12 @@ public static class Boot
             Log.Error("服务端不可用，跳过启动；模组仍会同步");
         }
 
+        // one line that makes the per-mod policy visible in the log before anything is fetched
+        var policies = string.Join(", ", cfg.Mods
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .Select(m => $"{m}={cfg.PolicyOf(m)}"));
+        if (policies.Length > 0) Log.Info($"模组策略: {policies}");
+
         var mods = ModUpdater.Ensure(cfg, ct);
         if (!mods.Ok)
         {

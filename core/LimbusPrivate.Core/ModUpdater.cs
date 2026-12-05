@@ -55,6 +55,24 @@ public static class ModUpdater
             var target = Path.Combine(Paths.PluginsDir, name);
             state.TryGetValue(name, out var known);
 
+            // Per-mod policy: "untracked" means the framework must not check, fetch or replace
+            // this file at all; "hold" pins whatever is installed and only fetches once when the
+            // file is missing (so a fresh install does not end up without it).
+            var policy = cfg.PolicyOf(name);
+            if (policy == LauncherConfig.PolicyUntracked)
+            {
+                Log.Info($"模组策略：{name} 不追踪（框架不检查、不下载）");
+                continue;
+            }
+
+            if (policy == LauncherConfig.PolicyHold && File.Exists(target))
+            {
+                Log.Info($"模组策略：{name} 保持持有（保留当前文件，不检查更新）");
+                continue;
+            }
+
+            var policySuffix = policy == LauncherConfig.PolicyHold ? "（首次获取）" : "";
+
             try
             {
                 if (forceDiscord)
@@ -97,7 +115,7 @@ public static class ModUpdater
                     At = DateTime.UtcNow,
                 };
                 dirty = true;
-                Log.Info($"模组已更新: {name} ({bytes.Length / 1024} KB)");
+                Log.Info($"模组已更新: {name} ({bytes.Length / 1024} KB){policySuffix}");
             }
             catch (Exception ex)
             {
