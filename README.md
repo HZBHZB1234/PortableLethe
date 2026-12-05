@@ -11,16 +11,23 @@
 
 | 资产 | 地址 |
 |---|---|
-| 框架包（解压进游戏根目录） | https://github.com/HZBHZB1234/PortableLethe/releases/latest （资产名 `PortableLethe-<版本>-win-x64.zip`） |
-| 服务端包 + 清单（框架自动拉取） | https://github.com/HZBHZB1234/OpenLethe/releases/latest |
+| 框架包 **v0.1.8**（解压进游戏根目录） | https://github.com/HZBHZB1234/PortableLethe/releases/tag/v0.1.8 （资产名 `PortableLethe-<版本>-win-x64.zip`） |
+| 服务端包 **v0.1.5** + 清单（框架自动拉取） | https://github.com/HZBHZB1234/OpenLethe/releases/tag/v0.1.5 |
 | Il2CppInterop（Unity 6000 修复） | https://github.com/HZBHZB1234/Il2CppInterop/releases |
 
-## 验证状态（真机，2026-12-04）
+框架包与服务端**必须成对**用（本轮：框架 v0.1.8 ↔ 服务端 v0.1.5）。发布动作一键复现见
+`packaging\release.ps1`，本轮 release notes 正文在 `packaging\notes\`。
+
+## 验证状态
 
 - 干净安装 → 启动页 → 私服 → 自动拉运行时/服务端/模组 → 起服 → `Steam login complete! uid=1` → 标题画面
+  （真机 2026-12-04）
 - `tools/e2e.ps1`：**7/7 PASS**（详见 `docs/04-端到端验收记录.md`）
 - 服务端：`dotnet build` 0 警告 0 错误；`dotnet test` 875 项 860 通过（15 项为上游同基线失败）
 - 静态数据：本机缓存解出 **2254** 张表，与 UnityPy 逐字节一致
+- 0.1.13 / 0.1.14 的资源层修正（回源按原域名、catalog 转发 CDN）为本机服务端实测，
+  **真机复测待用户执行**：私服登录不再弹「下载游戏数据」，官服/私服行为一致
+
 
 ## 组成
 
@@ -54,8 +61,16 @@ PortableLethe/              ← 运行时目录：launcher.json / server / runti
 ```bat
 cd doorstop && build_mingw.bat                     :: 需要 MinGW gcc
 cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
-powershell -File packaging\build-pack.ps1 -Version 0.1.6
-powershell -File packaging\build-server.ps1 -Version 0.1.3
+powershell -File packaging\build-server.ps1 -Version 0.1.5
+powershell -File packaging\build-pack.ps1 -Version 0.1.8
+```
+
+发布（框架包与服务端各自版本号不同，用 `-Version` / `-PackVersion` 区分）：
+
+```bat
+powershell -File packaging\release.ps1 -Version 0.1.5 -PackVersion 0.1.8 ^
+    -ServerNotesFile packaging\notes\server-0.1.5.md ^
+    -PackNotesFile packaging\notes\framework-0.1.8.md -SkipInterop
 ```
 
 > `launcher.json` 的读写由 doorstop 内置的 yyjson（MIT，静态编入 `winhttp.dll`，见

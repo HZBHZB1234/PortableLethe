@@ -29,6 +29,7 @@ _fake/
 plugins/redirect/bin/
 plugins/redirect/obj/
 
-# local diagnostics (decompiled Lethe, request-capture rig, screenshots)
+# local diagnostics (decompiled Lethe, request-capture rig, screenshots, scratch analysis)
 _capture/
 _lethe_src/
+_analysis/
