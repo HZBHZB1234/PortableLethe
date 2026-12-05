@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Unity.IL2CPP;
@@ -8,6 +9,22 @@ using HarmonyLib;
 using UnityEngine.Networking;
 
 namespace PortableLethe.Redirect;
+
+/// <summary>
+/// One log source for everything this plugin and its patches say. It used to be
+/// <c>Logger.CreateLogSource(...)</c> at every call site, and that API appends a new source to the
+/// process-wide <c>Logger.Sources</c> each time — with up to a few hundred rewrite lines per launch
+/// that is an unbounded list for the rest of the session.
+/// </summary>
+internal static class RedirectLog
+{
+    private static readonly BepInEx.Logging.ManualLogSource Source =
+        BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect");
+
+    public static void Info(string line) => Source.LogInfo(line);
+
+    public static void Warning(string line) => Source.LogWarning(line);
+}
 
 /// <summary>
 /// Keeps the game's own traffic on this machine.
@@ -49,7 +66,7 @@ public sealed class RedirectPlugin : BasePlugin
         LetheCdnPasswordPatch.TryApply(_harmony);
         AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
 
-        Log.LogInfo($"[redirect] 就绪：游戏请求留在本机 http://127.0.0.1:{port}"
+        RedirectLog.Info($"[redirect] 就绪：游戏请求留在本机 http://127.0.0.1:{port}"
                     + $"（客户端版本 {GameVersion.Text}，"
                     + $"其它外网请求：{(UrlPatch.BlockUnknownHosts ? "阻断" : "放行")}，"
                     + $"资源代理：{(UrlPatch.AssetBundleProxy ? "开" : "关")}）");
@@ -82,14 +99,9 @@ internal static class LetheCdnPasswordPatch
 
         try
         {
-            // The shipped Lethe.dll is a merged assembly ("Merged"), so it is found by the
-            // type it declares rather than by file name.
-            Type type = null;
-            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                type = assembly.GetType("Lethe.Patches.Http", throwOnError: false);
-                if (type is not null) break;
-            }
+            // The shipped Lethe.dll is a merged assembly ("Merged"), so it is found by the type it
+            // declares rather than by file name; AccessTools does the assembly scan (and caches it).
+            var type = AccessTools.TypeByName("Lethe.Patches.Http");
 
             var target = type?.GetMethod("GetCdnPassword",
                 System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
@@ -102,15 +114,13 @@ internal static class LetheCdnPasswordPatch
             harmony.Patch(target, prefix: new HarmonyMethod(prefix));
             _applied = true;
 
-            BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect")
-                .LogInfo("[redirect] 已停用 Lethe 的 CDN 密码请求（不再访问 files.lethelc.site）");
+            RedirectLog.Info("[redirect] 已停用 Lethe 的 CDN 密码请求（不再访问 files.lethelc.site）");
         }
         catch (Exception ex)
         {
             if (_reported) return;
             _reported = true;
-            BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect")
-                .LogWarning($"[redirect] 未能停用 Lethe 的 CDN 密码请求（不影响使用）: {ex.Message}");
+            RedirectLog.Warning($"[redirect] 未能停用 Lethe 的 CDN 密码请求（不影响使用）: {ex.Message}");
         }
     }
 
@@ -149,35 +159,64 @@ internal static class GameVersion
 /// <summary>
 /// The two switches the start page owns, read straight from PortableLethe/launcher.json so a
 /// manual launch (no launcher) still honours them. Missing/corrupt file = defaults.
+///
+/// Parsed, not pattern-matched: the start page writes this file with yyjson and the managed core
+/// rewrites it with the same keys, so a quoted "BlockUnknownHosts" inside some other value used to
+/// answer for the real key (that failure mode is what the 0.1.12 launcher.json incident was).
 /// </summary>
 internal static class PluginConfig
 {
-    private static readonly Regex BlockUnknownLine =
-        new("\"BlockUnknownHosts\"\\s*:\\s*(true|false)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    /// <summary>Read once: the file is final before the game process starts.</summary>
+    private static readonly Lazy<(bool blockUnknownHosts, bool assetBundleProxy)> Values =
+        new(Load, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    private static readonly Regex AssetBundleProxyLine =
-        new("\"AssetBundleProxy\"\\s*:\\s*(true|false)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    public static bool BlockUnknownHosts => Values.Value.blockUnknownHosts;
 
-    public static bool BlockUnknownHosts => ReadBool(BlockUnknownLine, defaultValue: true);
+    public static bool AssetBundleProxy => Values.Value.assetBundleProxy;
 
-    public static bool AssetBundleProxy => ReadBool(AssetBundleProxyLine, defaultValue: true);
-
-    private static bool ReadBool(Regex pattern, bool defaultValue)
+    private static (bool blockUnknownHosts, bool assetBundleProxy) Load()
     {
+        var result = (blockUnknownHosts: true, assetBundleProxy: true);
         try
         {
             var path = Path.Combine(Paths.GameRootPath, "PortableLethe", "launcher.json");
-            if (!File.Exists(path)) return defaultValue;
+            if (!File.Exists(path)) return result;
 
-            var match = pattern.Match(File.ReadAllText(path));
-            if (!match.Success) return defaultValue;
+            using var doc = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+            {
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return result;
 
-            return match.Groups[1].Value.Equals("true", StringComparison.OrdinalIgnoreCase);
+            if (TryBool(doc.RootElement, "BlockUnknownHosts", out var block)) result.blockUnknownHosts = block;
+            if (TryBool(doc.RootElement, "AssetBundleProxy", out var proxy)) result.assetBundleProxy = proxy;
         }
         catch (Exception)
         {
-            return defaultValue;
+            // unreadable or malformed: the defaults above are what the launcher itself would use
         }
+
+        return result;
+    }
+
+    /// <summary>Case-insensitive lookup, matching LauncherConfig's own reader.</summary>
+    private static bool TryBool(JsonElement root, string name, out bool value)
+    {
+        foreach (var property in root.EnumerateObject())
+        {
+            if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (property.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            {
+                value = property.Value.GetBoolean();
+                return true;
+            }
+
+            break;
+        }
+
+        value = false;
+        return false;
     }
 }
 
@@ -260,7 +299,10 @@ internal static class UrlPatch
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return;
 
             string target;
-            if (IsLoopback(uri.Host))
+            // Uri.IsLoopback, not a hand-written 127.0.0.1/localhost test: the game can also reach
+            // us as ::1 / 127.0.0.2, and those used to fall through to the "unknown host" branch,
+            // which aborts the request instead of pointing it at the right port.
+            if (uri.IsLoopback)
             {
                 // Lethe already rewrote this one to the configured server, but it keeps the
                 // original port - and our own routes are on that same loopback.
@@ -310,8 +352,7 @@ internal static class UrlPatch
         {
             if (_quiet) return;
             _quiet = true;
-            BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect")
-                .LogWarning($"[redirect] 改写失败（之后不再重复记录）: {ex.Message}");
+            RedirectLog.Warning($"[redirect] 改写失败（之后不再重复记录）: {ex.Message}");
         }
     }
 
@@ -391,22 +432,17 @@ internal static class UrlPatch
     /// </summary>
     private static bool IsBundlePath(string absolutePath)
     {
-        var name = absolutePath.Substring(absolutePath.LastIndexOf('/') + 1);
+        var name = Path.GetFileName(absolutePath);
         return name.EndsWith(".bundle", StringComparison.OrdinalIgnoreCase)
             || BundleHex.IsMatch(name);
     }
-
-    private static bool IsLoopback(string host) =>
-        host.Equals("127.0.0.1", StringComparison.Ordinal) ||
-        host.Equals("localhost", StringComparison.OrdinalIgnoreCase);
 
     private static void Note(string from, string to)
     {
         if (Logged.Count > 200 || !Logged.Add(to))
             return;
 
-        BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect")
-            .LogInfo($"[redirect] {from} -> {to}");
+        RedirectLog.Info($"[redirect] {from} -> {to}");
     }
 
     private static void NoteOnce(HashSet<string> seen, string line)
@@ -414,6 +450,6 @@ internal static class UrlPatch
         if (seen.Count > 100 || !seen.Add(line))
             return;
 
-        BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect").LogInfo(line);
+        RedirectLog.Info(line);
     }
 }
