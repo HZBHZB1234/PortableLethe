@@ -20,6 +20,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# JSON manifests must be UTF-8 *without* a BOM: Windows PowerShell 5.1's
+# -Encoding UTF8 writes one, and strict consumers (GitHub's JSON viewer, PowerShell 7's
+# Invoke-RestMethod) choke on it even though our own parser tolerates it.
+function Write-Utf8NoBom([string]$path, [string]$text) {
+    [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
+}
 
 # $PSScriptRoot is not available while parameter defaults are evaluated on Windows PowerShell 5.1
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -132,7 +138,8 @@ $manifest = [pscustomobject]@{
     builtAt = (Get-Date).ToUniversalTime().ToString("o")
     files = $files
 }
-$manifest | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $staging "framework-manifest.json") -Encoding UTF8
+$inZipJson = $manifest | ConvertTo-Json -Depth 4
+Write-Utf8NoBom (Join-Path $staging "framework-manifest.json") $inZipJson
 
 $zipName = "PortableLethe-{0}-win-x64.zip" -f $Version
 $zip = Join-Path $OutDir $zipName
@@ -151,8 +158,8 @@ $releaseManifest = [pscustomobject]@{
     builtAt = (Get-Date).ToUniversalTime().ToString("o")
     files = $files
 }
-$releaseManifest | ConvertTo-Json -Depth 4 |
-    Set-Content -Path (Join-Path $OutDir "framework-manifest.json") -Encoding UTF8
+$releaseJson = $releaseManifest | ConvertTo-Json -Depth 4
+Write-Utf8NoBom (Join-Path $OutDir "framework-manifest.json") $releaseJson
 
 $size = (Get-Item $zip).Length
 Write-Host ("pack ok: {0} ({1:N1} MB, {2} files, sha256 {3})" -f $zip, ($size / 1MB), $files.Count, $hash)
