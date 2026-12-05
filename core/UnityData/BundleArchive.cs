@@ -1,4 +1,5 @@
 using System.Text;
+using K4os.Compression.LZ4;
 
 namespace PortableLethe.UnityData;
 
@@ -177,7 +178,7 @@ internal sealed class BundleArchive
                 return copy;
             case 2: // LZ4
             case 3: // LZ4HC
-                return Lz4BlockDecoder.Decompress(input, 0, input.Length, uncompressedSize);
+                return DecodeLz4Block(input, uncompressedSize);
             case 1:
                 throw new NotSupportedException("LZMA compressed UnityFS blocks are not supported");
             case 4:
@@ -185,5 +186,30 @@ internal sealed class BundleArchive
             default:
                 throw new NotSupportedException($"unknown UnityFS compression flag {compression}");
         }
+    }
+
+    /// <summary>
+    /// Decode one raw LZ4 block (no frame header) with K4os, normalising every failure to
+    /// <see cref="InvalidDataException"/> — this reader's contract for malformed input.
+    /// </summary>
+    private static byte[] DecodeLz4Block(byte[] input, int uncompressedSize)
+    {
+        if (uncompressedSize < 0) throw new ArgumentOutOfRangeException(nameof(uncompressedSize));
+        var dst = new byte[uncompressedSize];
+        if (uncompressedSize == 0) return dst;
+
+        int written;
+        try
+        {
+            written = LZ4Codec.Decode(input, 0, input.Length, dst, 0, uncompressedSize);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new InvalidDataException($"malformed LZ4 block: {ex.Message}", ex);
+        }
+
+        if (written != uncompressedSize)
+            throw new InvalidDataException($"LZ4 produced {written} of {uncompressedSize} bytes");
+        return dst;
     }
 }

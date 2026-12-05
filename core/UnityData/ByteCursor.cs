@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 
 namespace PortableLethe.UnityData;
@@ -58,64 +59,37 @@ internal sealed class ByteCursor
 
     public byte ReadByte() { Require(1); return _data[_pos++]; }
 
-    public ushort ReadUInt16LE() { Require(2); ushort v = (ushort)(_data[_pos] | (_data[_pos + 1] << 8)); _pos += 2; return v; }
-    public short ReadInt16LE() => (short)ReadUInt16LE();
-
-    public uint ReadUInt32LE()
+    /// <summary>Consume <paramref name="count"/> bytes and hand them out as a span over the buffer.</summary>
+    private Span<byte> Take(int count)
     {
-        Require(4);
-        uint v = (uint)(_data[_pos] | (_data[_pos + 1] << 8) | (_data[_pos + 2] << 16) | (_data[_pos + 3] << 24));
-        _pos += 4;
-        return v;
+        Require(count);
+        var span = _data.AsSpan(_pos, count);
+        _pos += count;
+        return span;
     }
 
-    public int ReadInt32LE() => unchecked((int)ReadUInt32LE());
-
-    public ulong ReadUInt64LE()
-    {
-        Require(8);
-        ulong lo = ReadUInt32LE();
-        ulong hi = ReadUInt32LE();
-        return lo | (hi << 32);
-    }
-
-    public long ReadInt64LE() => unchecked((long)ReadUInt64LE());
+    public ushort ReadUInt16LE() => BinaryPrimitives.ReadUInt16LittleEndian(Take(2));
+    public short ReadInt16LE() => BinaryPrimitives.ReadInt16LittleEndian(Take(2));
+    public uint ReadUInt32LE() => BinaryPrimitives.ReadUInt32LittleEndian(Take(4));
+    public int ReadInt32LE() => BinaryPrimitives.ReadInt32LittleEndian(Take(4));
+    public ulong ReadUInt64LE() => BinaryPrimitives.ReadUInt64LittleEndian(Take(8));
+    public long ReadInt64LE() => BinaryPrimitives.ReadInt64LittleEndian(Take(8));
 
     // ---- big endian (UnityFS header) -------------------------------------
 
-    public ushort ReadUInt16BE() { Require(2); ushort v = (ushort)((_data[_pos] << 8) | _data[_pos + 1]); _pos += 2; return v; }
-    public short ReadInt16BE() => unchecked((short)ReadUInt16BE());
-
-    public uint ReadUInt32BE()
-    {
-        Require(4);
-        uint v = (uint)((_data[_pos] << 24) | (_data[_pos + 1] << 16) | (_data[_pos + 2] << 8) | _data[_pos + 3]);
-        _pos += 4;
-        return v;
-    }
-
-    public int ReadInt32BE() => unchecked((int)ReadUInt32BE());
-
-    public long ReadInt64BE()
-    {
-        Require(8);
-        ulong hi = ReadUInt32BE();
-        ulong lo = ReadUInt32BE();
-        return unchecked((long)((hi << 32) | lo));
-    }
+    public ushort ReadUInt16BE() => BinaryPrimitives.ReadUInt16BigEndian(Take(2));
+    public short ReadInt16BE() => BinaryPrimitives.ReadInt16BigEndian(Take(2));
+    public uint ReadUInt32BE() => BinaryPrimitives.ReadUInt32BigEndian(Take(4));
+    public int ReadInt32BE() => BinaryPrimitives.ReadInt32BigEndian(Take(4));
+    public long ReadInt64BE() => BinaryPrimitives.ReadInt64BigEndian(Take(8));
 
     // ---- endianness-parameterised helpers (SerializedFile metadata follows the header flag) ----
 
     public ushort ReadUInt16(bool bigEndian) => bigEndian ? ReadUInt16BE() : ReadUInt16LE();
-    public short ReadInt16(bool bigEndian) => unchecked((short)ReadUInt16(bigEndian));
+    public short ReadInt16(bool bigEndian) => bigEndian ? ReadInt16BE() : ReadInt16LE();
     public uint ReadUInt32(bool bigEndian) => bigEndian ? ReadUInt32BE() : ReadUInt32LE();
-    public int ReadInt32(bool bigEndian) => unchecked((int)ReadUInt32(bigEndian));
-    public long ReadInt64(bool bigEndian)
-    {
-        Require(8);
-        if (bigEndian) return ReadInt64BE();
-        return ReadInt64LE();
-    }
+    public int ReadInt32(bool bigEndian) => bigEndian ? ReadInt32BE() : ReadInt32LE();
+    public long ReadInt64(bool bigEndian) => bigEndian ? ReadInt64BE() : ReadInt64LE();
 
     public byte[] ReadBytes(int count)
     {
