@@ -12,4 +12,11 @@
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- K4os.Compression.LZ4 (MIT): pure managed LZ4 block codec, no native code. This is the only
+         third-party dependency of the reader; the server already ships managed third-party DLLs,
+         so the extra assembly next to PortableLethe.UnityData.dll is acceptable. -->
+    <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
+  </ItemGroup>
+
 </Project>
