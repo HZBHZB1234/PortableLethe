@@ -40,6 +40,10 @@ if ($leaks) {
     $leaks | Remove-Item -Force
 }
 
+# The server now carries a managed third-party assembly (K4os.Compression.LZ4, pulled in through
+# UnityData), so the package carries the notices next to it, exactly like the framework pack does.
+Copy-Item (Join-Path $here "..\THIRD-PARTY-NOTICES.md") (Join-Path $publish "THIRD-PARTY-NOTICES.md") -Force
+
 $zip = Join-Path $OutDir ("openlethe-server-{0}-win-x64.zip" -f $Version)
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $publish "*") -DestinationPath $zip -CompressionLevel Optimal
