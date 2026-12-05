@@ -14,7 +14,9 @@ param(
     [string]$Version = "0.1.9.1",
     [int]$Port = 5199,
     [string]$WorkDir,
-    [string]$Staging
+    [string]$Staging,
+    # release notes body served in the manifest (the update window renders it)
+    [string]$NotesFile = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -68,6 +70,12 @@ $size = (Get-Item $zip).Length
 New-Item -ItemType Directory -Force -Path $serveDir | Out-Null
 Copy-Item $zip (Join-Path $serveDir $zipName) -Force
 
+$NotesText = ""
+if ($NotesFile -and (Test-Path $NotesFile)) {
+    $NotesText = (Get-Content $NotesFile -Raw -Encoding UTF8) -replace "`r`n", "`n"
+    if ($NotesText.Length -gt 6000) { $NotesText = $NotesText.Substring(0, 6000) + "`n..." }
+}
+
 $releaseManifest = [pscustomobject]@{
     name = "PortableLethe"
     version = $Version
@@ -77,6 +85,7 @@ $releaseManifest = [pscustomobject]@{
     sha256 = $sha
     size = $size
     builtAt = (Get-Date).ToUniversalTime().ToString("o")
+    notes = $NotesText
     files = $files
 }
 $manifestPath = Join-Path $serveDir "framework-manifest.json"

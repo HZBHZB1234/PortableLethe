@@ -16,7 +16,10 @@ param(
     [string]$OutDir,
     [string]$Version = "0.1.0",
     [string]$DoorstopDll,
-    [string]$PatcherDir
+    [string]$PatcherDir,
+    # release notes text embedded in the published manifest (the update window shows it);
+    # defaults to packaging\notes\framework-<version>.md when that file exists
+    [string]$NotesFile
 )
 
 $ErrorActionPreference = "Stop"
@@ -32,6 +35,18 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $OutDir) { $OutDir = Join-Path $here "out" }
 if (-not $DoorstopDll) { $DoorstopDll = Join-Path $here "..\doorstop\build\windows\x64\release\winhttp.dll" }
 if (-not $PatcherDir) { $PatcherDir = Join-Path $here "..\core" }
+if (-not $NotesFile) {
+    $guess = Join-Path $here "notes\framework-$Version.md"
+    if (Test-Path $guess) { $NotesFile = $guess }
+}
+
+# The update window renders this text, so keep it plain and short enough for the dialog
+# (the C side keeps 4096 wide chars, the body is also parsed from JSON so escaping matters).
+$NotesText = ""
+if ($NotesFile -and (Test-Path $NotesFile)) {
+    $NotesText = (Get-Content $NotesFile -Raw -Encoding UTF8) -replace "`r`n", "`n"
+    if ($NotesText.Length -gt 6000) { $NotesText = $NotesText.Substring(0, 6000) + "`n..." }
+}
 
 function Copy-Tree($from, $to, [string[]]$excludeNames = @()) {
     if (-not (Test-Path $from)) { throw "missing source: $from" }
@@ -156,6 +171,7 @@ $releaseManifest = [pscustomobject]@{
     sha256 = $hash
     size = (Get-Item $zip).Length
     builtAt = (Get-Date).ToUniversalTime().ToString("o")
+    notes = $NotesText
     files = $files
 }
 $releaseJson = $releaseManifest | ConvertTo-Json -Depth 4
@@ -165,3 +181,4 @@ $size = (Get-Item $zip).Length
 Write-Host ("pack ok: {0} ({1:N1} MB, {2} files, sha256 {3})" -f $zip, ($size / 1MB), $files.Count, $hash)
 Write-Host ("manifest: {0}" -f (Join-Path $OutDir "framework-manifest.json"))
 Write-Host ("staging: {0}" -f $staging)
+Write-Host ("notes:   {0} ({1} chars)" -f ($NotesFile ? $NotesFile : "(none)"), $NotesText.Length)
