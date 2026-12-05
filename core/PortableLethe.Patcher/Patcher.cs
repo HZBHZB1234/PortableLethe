@@ -25,10 +25,20 @@ public sealed class PortableLethePatcher : BasePatcher
         }
     }
 
-    private void RouteToConsole(string line)
+    /// <summary>Routes by the level the core logged at, so BepInEx decides the colour/prefix.</summary>
+    private void RouteToConsole(PortableLethe.Core.LogLevel level, string line)
     {
-        if (line.Contains("[ERROR]")) Log.LogError(line);
-        else if (line.Contains("[WARN ]")) Log.LogWarning(line);
-        else Log.LogInfo(line);
+        switch (level)
+        {
+            case PortableLethe.Core.LogLevel.Error:
+                Log.LogError(line);
+                break;
+            case PortableLethe.Core.LogLevel.Warn:
+                Log.LogWarning(line);
+                break;
+            default:
+                Log.LogInfo(line);
+                break;
+        }
     }
 }
