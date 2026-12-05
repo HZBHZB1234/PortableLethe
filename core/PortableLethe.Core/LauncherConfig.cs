@@ -24,6 +24,27 @@ public sealed class LauncherConfig
     /// <summary>Loopback port the local server listens on.</summary>
     public int ServerPort { get; set; } = 5180;
 
+    /// <summary>
+    /// Manifest describing the framework (launcher) package itself. Also used by the native
+    /// start page, which does the version check/download/extraction on its own.
+    /// </summary>
+    public string FrameworkManifestUrl { get; set; } =
+        "https://github.com/HZBHZB1234/PortableLethe/releases/latest/download/framework-manifest.json";
+
+    /// <summary>
+    /// "on" (default) or "off": whether the start page checks for a newer framework at launch.
+    /// "off" means the page does not touch the network at all; the settings dialog can still
+    /// check manually.
+    /// </summary>
+    public string FrameworkUpdateMode { get; set; } = "on";
+
+    /// <summary>
+    /// UI language of the native start page: "auto" (default, follows the system UI language)
+    /// or a concrete tag such as "zh-Hans" / "en-US" / any tag with a
+    /// PortableLethe\i18n\&lt;tag&gt;.json override file.
+    /// </summary>
+    public string Language { get; set; } = "auto";
+
     /// <summary>Manifest describing the server package (our own release).</summary>
     public string ServerManifestUrl { get; set; } =
         "https://github.com/HZBHZB1234/OpenLethe/releases/latest/download/server-manifest.json";

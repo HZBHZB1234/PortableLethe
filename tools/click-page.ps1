@@ -1,41 +1,87 @@
-# Click a PortableLethe start-page button from outside the game process.
-# Usage: click-page.ps1 -Id 1002   (-Id 1001 = vanilla, 1002 = private)
-param([int]$Id = 1002, [int]$TimeoutSeconds = 60)
+# Click a PortableLethe native window button from outside the game process.
+#
+#   click-page.ps1 -Id 1002                                   # start page: private server
+#   click-page.ps1 -Class PortableLetheUpdateClass -Id 6001    # update window: primary button
+#   click-page.ps1 -List                                       # list windows + their buttons
+#
+# Button ids: start page 1001 = vanilla, 1002 = private, 1003 = settings;
+#             update window 6001 = primary, 6002 = secondary/later, 6003 = skip,
+#             6004 = release notes, 6005 = download manually, 6006 = retry;
+#             settings 3015 = check updates, 3005 = save, 3006 = cancel.
+param(
+    [int]$Id = 1002,
+    [string]$Class = "PortableLethePageClass",
+    [int]$TimeoutSeconds = 60,
+    [switch]$List
+)
 
 Add-Type -Namespace LP -Name U -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, System.IntPtr l);
 public delegate bool EnumProc(System.IntPtr h, System.IntPtr l);
 [DllImport("user32.dll")] public static extern int GetClassName(System.IntPtr h, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll")] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern System.IntPtr GetDlgItem(System.IntPtr h, int id);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.IntPtr e);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 '@
+
+function Find-Window([string]$className) {
+    $script:found = [System.IntPtr]::Zero
+    $cb = [LP.U+EnumProc]{
+        param($h, $l)
+        $sb = New-Object System.Text.StringBuilder 128
+        [LP.U]::GetClassName($h, $sb, 128) | Out-Null
+        if ($sb.ToString() -eq $className -and [LP.U]::IsWindowVisible($h)) { $script:found = $h }
+        return $true
+    }
+    [LP.U]::EnumWindows($cb, [System.IntPtr]::Zero) | Out-Null
+    return $script:found
+}
+
+function Show-Buttons([System.IntPtr]$win, [int[]]$ids) {
+    foreach ($id in $ids) {
+        $b = [LP.U]::GetDlgItem($win, $id)
+        if ($b -eq [System.IntPtr]::Zero) { continue }
+        $text = New-Object System.Text.StringBuilder 128
+        [LP.U]::GetWindowText($b, $text, 128) | Out-Null
+        $r = New-Object LP.U+RECT
+        [LP.U]::GetWindowRect($b, [ref]$r) | Out-Null
+        "  id=$id text='$($text.ToString())' rect=$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)"
+    }
+}
+
+$classes = @("PortableLethePageClass", "PortableLetheUpdateClass", "PortableLetheSettingsClass",
+             "PortableLetheModPolicyClass")
+$allIds = @(1001, 1002, 1003, 6001, 6002, 6003, 6004, 6005, 6006, 3015, 3005, 3006)
+
+if ($List) {
+    foreach ($c in $classes) {
+        $w = Find-Window $c
+        if ($w -eq [System.IntPtr]::Zero) { "window $c : not found"; continue }
+        "window $c : $w"
+        Show-Buttons $w $allIds
+    }
+    exit 0
+}
 
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $win = [System.IntPtr]::Zero
 while ((Get-Date) -lt $deadline) {
-    $script:found = [System.IntPtr]::Zero
-    $cb = [LP.U+EnumProc]{
-        param($h, $l)
-        $sb = New-Object System.Text.StringBuilder 64
-        [LP.U]::GetClassName($h, $sb, 64) | Out-Null
-        if ($sb.ToString() -eq 'PortableLethePageClass' -and [LP.U]::IsWindowVisible($h)) {
-            $script:found = $h
-        }
-        return $true
-    }
-    [LP.U]::EnumWindows($cb, [System.IntPtr]::Zero) | Out-Null
-    if ($script:found -ne [System.IntPtr]::Zero) { $win = $script:found; break }
+    $win = Find-Window $Class
+    if ($win -ne [System.IntPtr]::Zero) { break }
     Start-Sleep -Milliseconds 500
 }
-
 if ($win -eq [System.IntPtr]::Zero) { Write-Output "page not found"; exit 2 }
 
 $btn = [LP.U]::GetDlgItem($win, $Id)
 if ($btn -eq [System.IntPtr]::Zero) { Write-Output "button $Id not found"; exit 3 }
+
+[LP.U]::SetForegroundWindow($win) | Out-Null
+Start-Sleep -Milliseconds 200
 
 $r = New-Object LP.U+RECT
 [LP.U]::GetWindowRect($btn, [ref]$r) | Out-Null
@@ -46,5 +92,5 @@ Start-Sleep -Milliseconds 200
 [LP.U]::mouse_event(0x0002, 0, 0, 0, [System.IntPtr]::Zero)
 Start-Sleep -Milliseconds 70
 [LP.U]::mouse_event(0x0004, 0, 0, 0, [System.IntPtr]::Zero)
-Write-Output "clicked $Id at $x,$y"
+Write-Output "clicked $Class/$Id at $x,$y"
 exit 0
