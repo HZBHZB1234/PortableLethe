@@ -51,6 +51,22 @@ if ($NotesFile -and (Test-Path $NotesFile)) {
 function Copy-Tree($from, $to, [string[]]$excludeNames = @()) {
     if (-not (Test-Path $from)) { throw "missing source: $from" }
     New-Item -ItemType Directory -Force -Path $to | Out-Null
+
+    # robocopy copies the whole tree in one pass; the recursion below paid a PowerShell call (and a
+    # Copy-Item) per file, and `dotnet\` alone is a few thousand of them. Exit codes 0-7 all mean
+    # success or partial success for robocopy; 8 and up is a real failure.
+    $robocopy = Get-Command robocopy.exe -ErrorAction SilentlyContinue
+    if ($robocopy) {
+        $rcArgs = @($from, $to, '/E', '/NFL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1')
+        if ($excludeNames.Count -gt 0) {
+            $rcArgs = $rcArgs + @('/XD') + $excludeNames + @('/XF') + $excludeNames
+        }
+
+        & $robocopy.Source @rcArgs | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "robocopy failed (exit $LASTEXITCODE): $from -> $to" }
+        return
+    }
+
     Get-ChildItem -LiteralPath $from -Force | ForEach-Object {
         if ($excludeNames -contains $_.Name) { return }
         $target = Join-Path $to $_.Name
