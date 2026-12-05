@@ -57,8 +57,13 @@ internal sealed class AddressablesCatalog
             throw new InvalidDataException($"bad catalog magic 0x{U32(0):X8} (expected 0x0DE38942)");
 
         Version = I32(4);
-        if (Version < 1 || Version > 3)
-            throw new InvalidDataException($"unsupported catalog version {Version}");
+        // The location layout is decoded as the v1/v2 7×u32 record (ReadLocation, data at +20); v3
+        // moved fields around, so accepting it here would silently parse garbage — the extractor
+        // would then fall back to scanning the whole cache and merely look slow.
+        if (Version is not (1 or 2))
+            throw new InvalidDataException(
+                $"unsupported catalog version {Version}: only versions 1 and 2 are implemented " +
+                "(this parser decodes the v1/v2 location layout)");
 
         _keysOffset = checked((int)U32(8));
         int idOffset = checked((int)U32(12));
