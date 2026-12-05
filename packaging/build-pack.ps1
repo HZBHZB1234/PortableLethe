@@ -81,6 +81,10 @@ Copy-Tree (Join-Path $GameDir "dotnet") (Join-Path $staging "dotnet")
 # 5. framework settings (launcher.json is created on first run if absent)
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe") | Out-Null
 
+# 5b. translation override format (the built-in tables live inside winhttp.dll)
+New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe\i18n") | Out-Null
+Copy-Item (Join-Path $here "i18n-README.md") (Join-Path $staging "PortableLethe\i18n\README.md") -Force
+
 # 6. doorstop config: inject BepInEx's IL2CPP entrypoint through our CoreCLR
 $doorstopIni = @"
 # Managed by PortableLethe. Do not edit by hand; use the start page settings.
@@ -106,7 +110,15 @@ $doorstopIni | Set-Content -Path (Join-Path $staging "doorstop_config.ini") -Enc
 # 7. licenses / notices
 Copy-Item (Join-Path $here "..\THIRD-PARTY-NOTICES.md") (Join-Path $staging "THIRD-PARTY-NOTICES.md") -Force
 
-# 8. manifest for the framework itself (informational; framework is not hot-updated)
+# 8. manifest for the framework itself.
+#
+# Two copies, deliberately:
+#   in-zip   (staging\framework-manifest.json)  -> what the installed copy reports as its
+#                                                  version, and the file list the updater
+#                                                  verifies an extracted pack against
+#   external (out\framework-manifest.json)      -> release asset the updater downloads from
+#                                                  releases/latest/download/, so it also has
+#                                                  to carry the zip url, its sha256 and size
 $files = Get-ChildItem $staging -Recurse -File | ForEach-Object {
     [pscustomobject]@{
         path = $_.FullName.Substring($staging.Length + 1).Replace('\', '/')
@@ -122,10 +134,27 @@ $manifest = [pscustomobject]@{
 }
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $staging "framework-manifest.json") -Encoding UTF8
 
-$zip = Join-Path $OutDir ("PortableLethe-{0}-win-x64.zip" -f $Version)
+$zipName = "PortableLethe-{0}-win-x64.zip" -f $Version
+$zip = Join-Path $OutDir $zipName
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip -CompressionLevel Optimal
 
+$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+$releaseManifest = [pscustomobject]@{
+    name = "PortableLethe"
+    version = $Version
+    zipName = $zipName
+    url = "https://github.com/HZBHZB1234/PortableLethe/releases/download/v$Version/$zipName"
+    notesUrl = "https://github.com/HZBHZB1234/PortableLethe/releases/tag/v$Version"
+    sha256 = $hash
+    size = (Get-Item $zip).Length
+    builtAt = (Get-Date).ToUniversalTime().ToString("o")
+    files = $files
+}
+$releaseManifest | ConvertTo-Json -Depth 4 |
+    Set-Content -Path (Join-Path $OutDir "framework-manifest.json") -Encoding UTF8
+
 $size = (Get-Item $zip).Length
-Write-Host ("pack ok: {0} ({1:N1} MB, {2} files)" -f $zip, ($size / 1MB), $files.Count)
+Write-Host ("pack ok: {0} ({1:N1} MB, {2} files, sha256 {3})" -f $zip, ($size / 1MB), $files.Count, $hash)
+Write-Host ("manifest: {0}" -f (Join-Path $OutDir "framework-manifest.json"))
 Write-Host ("staging: {0}" -f $staging)

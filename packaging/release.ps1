@@ -27,7 +27,9 @@ param(
     [string]$ServerNotesFile,
     [string]$PackNotesFile,
     [switch]$DryRun,
-    [switch]$SkipInterop
+    [switch]$SkipInterop,
+    # publish only the framework pack (the server release already exists for this pairs-with version)
+    [switch]$SkipServer
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,9 +41,13 @@ $out = Join-Path $here "out"
 $serverZip = Join-Path $out ("openlethe-server-{0}-win-x64.zip" -f $Version)
 $serverManifest = Join-Path $out "server-manifest.json"
 $packZip = Join-Path $out ("PortableLethe-{0}-win-x64.zip" -f $PackVersion)
+# the framework's own manifest: the launcher checks releases/latest/download/framework-manifest.json
+$packManifest = Join-Path $out "framework-manifest.json"
 $gameInterop = Join-Path "C:\Program Files (x86)\Steam\steamapps\common\Limbus Company" "BepInEx\core\Il2CppInterop.Runtime.dll"
 
-foreach ($f in @($serverZip, $serverManifest, $packZip)) {
+$required = @($packZip, $packManifest)
+if (-not $SkipServer) { $required += @($serverZip, $serverManifest) }
+foreach ($f in $required) {
     if (-not (Test-Path $f)) { throw "missing artifact: $f (run build-server.ps1 / build-pack.ps1)" }
 }
 
@@ -54,16 +60,21 @@ function Invoke-Gh([string[]]$arguments) {
 Write-Host "== release server $Version / framework pack $PackVersion =="
 
 # 1. server
-$serverNotes = @"
+if ($SkipServer) {
+    Write-Host "- skipping the server release (-SkipServer)"
+}
+else {
+    $serverNotes = @"
 PortableLethe 服务端 $Version（framework-dependent，需 .NET 9 / ASP.NET Core 9 运行时）。
 
 - 无鉴权、单用户、SQLite；DLL 插件宿主
 - 静态数据不进包，从本机 Unity 缓存解析
 - 必须与框架包 v$PackVersion 配套
 "@
-if ($ServerNotesFile) { $serverNotes = Get-Content $ServerNotesFile -Raw -Encoding UTF8 }
-Invoke-Gh @("release", "create", "v$Version", $serverZip, $serverManifest,
-             "-R", $ServerRepo, "--title", "server v$Version", "--notes", $serverNotes)
+    if ($ServerNotesFile) { $serverNotes = Get-Content $ServerNotesFile -Raw -Encoding UTF8 }
+    Invoke-Gh @("release", "create", "v$Version", $serverZip, $serverManifest,
+                 "-R", $ServerRepo, "--title", "server v$Version", "--notes", $serverNotes)
+}
 
 # 2. framework pack
 $packNotes = @"
@@ -74,7 +85,9 @@ PortableLethe 框架包 $PackVersion（形似 BepInExPack）。
 必须与服务端 v$Version 配套。
 "@
 if ($PackNotesFile) { $packNotes = Get-Content $PackNotesFile -Raw -Encoding UTF8 }
-Invoke-Gh @("release", "create", "v$PackVersion", $packZip,
+# The manifest must be an asset of the framework release: it is what the launcher reads from
+# releases/latest/download/framework-manifest.json to decide whether to update.
+Invoke-Gh @("release", "create", "v$PackVersion", $packZip, $packManifest,
              "-R", $MainRepo, "--title", "framework v$PackVersion", "--notes", $packNotes)
 
 # 3. interop build (source of truth for the fork branch)
