@@ -11,6 +11,7 @@
 | yyjson | 0.13.0（单文件，静态编入 `winhttp.dll`） | MIT | 未修改（以 `-DYYJSON_DISABLE_FILE/-DYYJSON_DISABLE_INCR_READER/-DYYJSON_DISABLE_UTILS` 编译） | https://github.com/ibireme/yyjson |
 | miniz | 3.0.2（单文件，静态编入 `winhttp.dll`） | MIT | 未修改（以 `-DMINIZ_NO_STDIO/-DMINIZ_NO_TIME/-DMINIZ_NO_ARCHIVE_WRITING_APIS` 编译，只保留 zip 读取 + inflate） | https://github.com/richgel999/miniz |
 | Unity base libraries (`unity-libs/*.zip`) | 6000.3.12 | 随 BepInEx 分发惯例 | 未修改 | https://unity.bepinex.dev/libraries/ |
+| chnroutes2（`core/PortableLethe.Core/Data/chnroute-cn.txt`） | 2026-12-05 生成 | 由 APNIC delegated stats 聚合而来 | 未修改（仅取 CIDR 列表，`tools/gen-chnroute.ps1` 可再生） | https://github.com/misakaio/chnroutes2 |
 | OpenLethe（服务端） | fork 自上游 | **上游未声明许可证** ⚠️ | **已修改**：见下 | https://github.com/HZBHZB1234/OpenLethe |
 
 ## 需要注意的两点

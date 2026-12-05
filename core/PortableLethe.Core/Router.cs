@@ -20,6 +20,14 @@ public sealed class RouteCandidate
     }
 
     public override string ToString() => Label;
+
+    // identity is the prefix: the same channel rebuilt from config or from the cache must
+    // compare equal, otherwise a cached plan quietly doubles every entry
+    public override bool Equals(object? obj) =>
+        obj is RouteCandidate other &&
+        string.Equals(Prefix, other.Prefix, StringComparison.OrdinalIgnoreCase);
+
+    public override int GetHashCode() => StringComparer.OrdinalIgnoreCase.GetHashCode(Prefix);
 }
 
 /// <summary>One fetch attempt: the candidate that produced <paramref name="Url"/>.</summary>
@@ -89,8 +97,8 @@ public sealed class RoutePlan
 /// <item>egress country decides the <b>starting order</b> only (China/unknown → mirror first);
 /// sources are probed concurrently and a single answer is enough;</item>
 /// <item>before a large download the candidates are tested against the <b>real asset</b> with a
-/// ranged 64 KB GET (<see cref="Http.ProbeAsync"/>), and only a candidate that actually delivers
-/// bytes keeps its place at the front;</item>
+/// ranged GET of a few hundred kilobytes (<see cref="Http.ProbeAsync"/>), and only a candidate
+/// that actually delivers bytes keeps its place at the front;</item>
 /// <item>a failure anywhere demotes that candidate for the rest of the process and wipes the
 /// cache, so the next launch re-probes instead of repeating the mistake for hours.</item>
 /// </list>
@@ -253,7 +261,7 @@ public static class Router
 
         Log.Info($"下载顺序: {string.Join(" > ", ordered.Select(c => c.Label))}");
 
-        WriteProbeCache(assetUrl, ordered.Select(c => c.Prefix).ToList(), string.Join("; ", detail));
+        WriteProbeCache(assetUrl, cfg, ordered.Select(c => c.Prefix).ToList(), string.Join("; ", detail));
         return plan.With(ordered, plan.Label, plan.Reason);
     }
 
@@ -413,6 +421,8 @@ public static class Router
     private sealed class ProbeCacheEntry
     {
         public DateTime At { get; set; }
+        public int Bytes { get; set; }
+        public int DeadlineSeconds { get; set; }
         public List<string> Order { get; set; } = new();
         public string Detail { get; set; } = "";
     }
@@ -429,6 +439,10 @@ public static class Router
                 File.ReadAllText(ProbeCacheFile), Json);
             if (all is null || !all.TryGetValue(assetUrl, out var entry)) return false;
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(Math.Max(1, cfg.RouteCacheMinutes))) return false;
+
+            // a result measured with different probe parameters is not comparable: ignore it
+            if (entry.Bytes != Math.Clamp(cfg.ProbeBytes, 1024, 1 << 20) ||
+                entry.DeadlineSeconds != Math.Clamp(cfg.ProbeDeadlineSeconds, 1, 60)) return false;
             if (entry.Order.Any(IsFailed)) return false;
 
             order = entry.Order;
@@ -441,7 +455,7 @@ public static class Router
         }
     }
 
-    private static void WriteProbeCache(string assetUrl, List<string> order, string detail)
+    private static void WriteProbeCache(string assetUrl, LauncherConfig cfg, List<string> order, string detail)
     {
         try
         {
@@ -460,7 +474,14 @@ public static class Router
                                      .Select(p => p.Key).ToList())
                 all.Remove(stale);
 
-            all[assetUrl] = new ProbeCacheEntry { At = DateTime.UtcNow, Order = order, Detail = detail };
+            all[assetUrl] = new ProbeCacheEntry
+            {
+                At = DateTime.UtcNow,
+                Bytes = Math.Clamp(cfg.ProbeBytes, 1024, 1 << 20),
+                DeadlineSeconds = Math.Clamp(cfg.ProbeDeadlineSeconds, 1, 60),
+                Order = order,
+                Detail = detail,
+            };
             File.WriteAllText(ProbeCacheFile, JsonSerializer.Serialize(all, Json));
         }
         catch (Exception ex)

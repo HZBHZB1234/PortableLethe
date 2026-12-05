@@ -108,13 +108,14 @@ public sealed class LauncherConfig
 
     /// <summary>
     /// Bytes fetched per candidate when proving that a channel really delivers (a ranged GET of
-    /// the actual release asset). 64 KB is enough to expose a connection that is reset after the
-    /// handshake, and small enough to be free.
+    /// the actual release asset). 256 KB on purpose: a connection that is reset mid-transfer
+    /// hands out the first few tens of kilobytes happily and then crawls — a 64 KB probe called
+    /// exactly that "fine" (measured: 64 KB at 27 KB/s, 256 KB at 2 KB/s, same URL, same minute).
     /// </summary>
-    public int ProbeBytes { get; set; } = 64 * 1024;
+    public int ProbeBytes { get; set; } = 256 * 1024;
 
     /// <summary>Budget for each capability probe. A candidate slower than this is not usable.</summary>
-    public int ProbeDeadlineSeconds { get; set; } = 6;
+    public int ProbeDeadlineSeconds { get; set; } = 8;
 
     /// <summary>
     /// How long a resolved route (and a probe result for a given asset) is reused. Deliberately

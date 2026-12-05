@@ -96,7 +96,10 @@ powershell -File packaging\release.ps1 -Version 0.1.5 -PackVersion 0.1.8 ^
 | `ServerManifestUrl` | 服务端清单（我们的 OpenLethe Release） |
 | `ServerUpdateMode` | `on`（默认）/`off`：是否从清单更新服务端。`on` 也**只升不降**（清单版本不高于本机就不动）；`off` 完全不联网，只用已装版本 |
 | `ModsBaseUrl` / `Mods` | 从 Lethe 云同步的少量常用模组 |
-| `AccelMode` / `AccelPrefixes` | `auto`（按出口 IP/延迟选）/`proxy`/`direct` |
+| `AccelMode` / `AccelPrefixes` | `auto`（按出口归属排序 + 能力探测）/`proxy`（强制先走前缀）/`direct`（完全不加速） |
+| `GeoEndpoints` / `GeoTimeoutSeconds` | 出口归属探测端点（国内 + 境外混编，并发，**单个可用答案即结论**）与单源预算 |
+| `ProbeBytes` / `ProbeDeadlineSeconds` | 能力探测：对**真实 release 资产**拉多少字节、允许多久（默认 256 KB / 8 s） |
+| `RouteCacheMinutes` | 选路与探测结果缓存时长（默认 30 分钟；任何下载失败立刻作废） |
 | `RuntimeVersion` / `RuntimeUrls` | 服务端用的 ASP.NET Core 运行时来源 |
 | `HealthTimeoutSeconds` / `SkipServerStart` | 起服等待与调试开关 |
 | `FrameworkManifestUrl` | 启动器自更新清单（`releases/latest/download/framework-manifest.json`） |
@@ -106,4 +109,5 @@ powershell -File packaging\release.ps1 -Version 0.1.5 -PackVersion 0.1.8 ^
 ## 文档
 
 - `docs/00-总体设计.md` — 架构与启动链路
+- `docs/06-选路失败复盘.md` — 国内用户为什么会选中直连、现在怎么保证选对（含实测数据）
 - `docs/P0-验证记录.md` — doorstop/启动页真机验证
