@@ -206,9 +206,14 @@ public static class StaticDataExtractor
                 if (isLocalize) Directory.CreateDirectory(localizeDir);
 
                 string fileName = AllocateFileName(usedNames, name, obj.PathId);
+                string targetPath = Path.Combine(targetDir, fileName);
+                string tempPath = targetPath + ".tmp";
                 try
                 {
-                    File.WriteAllBytes(Path.Combine(targetDir, fileName), payload);
+                    // Write-then-rename so an interrupted run never leaves a truncated table behind:
+                    // the real file name only ever appears with its full contents.
+                    File.WriteAllBytes(tempPath, payload);
+                    File.Move(tempPath, targetPath, overwrite: true);
                     written++;
                     if (isLocalize) localizeWritten++;
                     totalBytes += payload.Length;
@@ -216,6 +221,7 @@ public static class StaticDataExtractor
                 catch (Exception ex)
                 {
                     failed++;
+                    TryDelete(tempPath);
                     log($"TextAsset '{name}' pathId={obj.PathId}: write failed: {ex.GetType().Name}: {ex.Message}");
                 }
             }
@@ -242,6 +248,20 @@ public static class StaticDataExtractor
     }
 
     // ------------------------------------------------------------------ helpers
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
 
     private static BundleLocationInfo? ChooseBundleLocation(List<BundleLocationInfo> hits)
     {

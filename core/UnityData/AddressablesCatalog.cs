@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 
 namespace PortableLethe.UnityData;
@@ -15,7 +16,9 @@ internal sealed class BundleLocationInfo
 }
 
 /// <summary>
-/// Read-only parser for the Addressables 2.x *binary* catalog (magic 0x0DE38942, version 2).
+/// Read-only parser for the Addressables *binary* catalog (magic 0x0DE38942). Versions 1 and 2 are
+/// implemented (they share the 7×u32 location layout decoded by <see cref="ReadLocation"/>); any
+/// other version is rejected up front instead of being parsed as garbage.
 /// Binary format (matching UnityPy/AddressablesTools semantics):
 ///  - header: magic i32, version i32, KeysOffset, IdOffset, InstanceProviderOffset,
 ///    SceneProviderOffset, InitObjectsArrayOffset, BuildResultHashOffset (all u32 LE)
@@ -36,6 +39,8 @@ internal sealed class AddressablesCatalog
     private const uint NullValue = 0xFFFFFFFF;
 
     private readonly byte[] _data;
+    // Random-access view over _data; the catalog is parsed sequentially by one thread.
+    private readonly ByteCursor _cursor;
 
     public int Version { get; }
     public string BuildHash { get; }
@@ -52,6 +57,7 @@ internal sealed class AddressablesCatalog
     public AddressablesCatalog(byte[] data)
     {
         _data = data;
+        _cursor = new ByteCursor(data);
         if (data.Length < 32) throw new InvalidDataException("catalog too small");
         if (I32(0) != unchecked((int)0x0DE38942))
             throw new InvalidDataException($"bad catalog magic 0x{U32(0):X8} (expected 0x0DE38942)");
@@ -76,22 +82,27 @@ internal sealed class AddressablesCatalog
 
     // ---------------------------------------------------------------- primitives
 
-    private int I32(int pos)
+    private int I32(int pos) { Seek(pos); return _cursor.ReadInt32LE(); }
+
+    private uint U32(int pos) { Seek(pos); return _cursor.ReadUInt32LE(); }
+
+    private void Seek(int pos)
     {
-        Require(pos, 4);
-        return _data[pos] | (_data[pos + 1] << 8) | (_data[pos + 2] << 16) | (_data[pos + 3] << 24);
+        if (pos < 0 || pos > _data.Length)
+            throw new EndOfStreamException($"catalog offset {pos} outside 0..{_data.Length}");
+        _cursor.Position = pos;
     }
 
-    private uint U32(int pos)
+    /// <summary>
+    /// Hash128 as 32 lower-case hex chars: the four words printed in declaration order, each as its
+    /// value (identical to the previous <c>u32.ToString("x8")</c> concatenation).
+    /// </summary>
+    private string ReadHash128Hex(int offset)
     {
-        Require(pos, 4);
-        return (uint)(_data[pos] | (_data[pos + 1] << 8) | (_data[pos + 2] << 16) | (_data[pos + 3] << 24));
-    }
-
-    private void Require(int pos, int count)
-    {
-        if (pos < 0 || count < 0 || pos > _data.Length - count)
-            throw new InvalidDataException($"catalog offset out of range ({pos}+{count}/{_data.Length})");
+        Span<byte> hex = stackalloc byte[16];
+        for (int i = 0; i < 4; i++)
+            BinaryPrimitives.WriteUInt32BigEndian(hex.Slice(i * 4, 4), U32(offset + i * 4));
+        return Convert.ToHexString(hex).ToLowerInvariant();
     }
 
     private string? ReadBasicString(int offset, bool unicode)
@@ -183,9 +194,7 @@ internal sealed class AddressablesCatalog
         var (_, cls, objectOffset) = header.Value;
         if (cls != "UnityEngine.Hash128") return null;
         if (objectOffset == -1) return new string('0', 32);
-        var sb = new StringBuilder(32);
-        for (int i = 0; i < 4; i++) sb.Append(U32(objectOffset + i * 4).ToString("x8"));
-        return sb.ToString();
+        return ReadHash128Hex(objectOffset);
     }
 
     private bool TryDecodeBundleOptions(uint encoded, out BundleLocationInfo? info)
@@ -202,13 +211,12 @@ internal sealed class AddressablesCatalog
         uint crc = U32(objectOffset + 8);
         uint size = U32(objectOffset + 12);
 
-        var hash = new StringBuilder(32);
-        for (int i = 0; i < 4; i++) hash.Append(U32(checked((int)hashOffset) + i * 4).ToString("x8"));
+        string hashHex = ReadHash128Hex(checked((int)hashOffset));
         string? bundleName = ReadEncodedString(bundleNameOffset, '_');
 
         info = new BundleLocationInfo
         {
-            HashHex = hash.ToString(),
+            HashHex = hashHex,
             BundleName = bundleName ?? "",
             Crc = crc,
             Size = size,

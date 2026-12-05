@@ -2,7 +2,8 @@
 
 Managed C# extractor for the **TextAsset JSON static data tables** of Limbus Company, read straight
 out of the game's Unity Addressables bundle cache. No Python, no Unity assemblies, no native
-binaries — only `System.*` (BCL) with net6.0.
+binaries — net6.0 with the BCL plus one pure-managed NuGet dependency (`K4os.Compression.LZ4`, MIT,
+used for the raw LZ4 block decoder; the server already ships managed third-party DLLs).
 
 ```csharp
 using PortableLethe.UnityData;
@@ -24,7 +25,9 @@ Output layout (what the OpenLethe server reads):
 
 Collisions get the SerializedFile `pathId` appended (`name_<pathId>.json`). Empty or obviously
 binary payloads are skipped (never the case for Limbus static tables). Per-object failures are
-logged and do not abort the run.
+logged and do not abort the run. Each table is written to `<name>.json.tmp` and then moved into
+place (`File.Move(..., overwrite: true)`), so an interrupted run never leaves a half-written table
+under its real name.
 
 ## Build / test
 
@@ -58,9 +61,18 @@ present in the local cache, so 2185 cannot be reproduced from this machine's cac
 does not truncate or filter tables — whatever bundle is resolved is extracted in full. Once the game
 re-downloads the current bundle, `ExtractFromCache` will pick it up (see cache resolution below).
 
+Re-verified later against the now-cached `static_s1_0_assets_all_f4948ac0…` bundle
+(`…\64bd0105e9544bef32ddae650b8bcb26\f4948ac0eebe88b6f361caf9d39e2034\__data`, 3 092 801 bytes,
+SHA-256 `f6107c260f61753f0c53d69877c0cb254b77a0db467528f6205c14d3535927bb`): **2274** TextAssets,
+55 795 964 bytes, 430 LZ4HC blocks, 2274/2274 byte-identical to UnityPy, deterministic across runs.
+
 ## Format findings
 
 ### Addressables binary catalog (`catalog_S1.bin`, magic `0x0DE38942`, version 2)
+
+Only catalog versions **1 and 2** are accepted; both use the location layout below. Any other
+version (e.g. v3, which moved fields around) is rejected with `InvalidDataException` naming the
+version — it used to be accepted and then parsed as garbage.
 
 All values little-endian. Header: `magic u32`, `version u32`, `keysOffset`, `idOffset`,
 `instanceProviderOffset`, `sceneProviderOffset`, `initObjectsArrayOffset`, `buildResultHashOffset`
@@ -99,8 +111,8 @@ size): `hash[16]`, `i32 blockCount`, per block `{u32 uncompressedSize, u32 compr
 u16 flags}`, `i32 nodeCount`, per node `{i64 offset, i64 size, u32 flags, cstring path}`. Node
 offsets are relative to the concatenation of all decompressed data blocks (here one node,
 `CAB-f0c1a8cf301ccdcbe041bb35c6769a32`, which covers the remaining 55 963 924 bytes after the
-56 672-byte SerializedFile header/metadata). LZ4 blocks are raw LZ4 block format (no frame), decoded by
-`Lz4BlockDecoder`.
+56 672-byte SerializedFile header/metadata). LZ4 blocks are raw LZ4 block format (no frame), decoded
+by `K4os.Compression.LZ4.LZ4Codec.Decode`; malformed blocks surface as `InvalidDataException`.
 
 ### SerializedFile (CAB-…)
 
