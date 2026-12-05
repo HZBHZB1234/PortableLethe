@@ -18,6 +18,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# JSON manifests must be UTF-8 *without* a BOM: Windows PowerShell 5.1's
+# -Encoding UTF8 writes one, and strict consumers (GitHub's JSON viewer, PowerShell 7's
+# Invoke-RestMethod) choke on it even though our own parser tolerates it.
+function Write-Utf8NoBom([string]$path, [string]$text) {
+    [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($false)))
+}
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $root = Split-Path -Parent $here
 
@@ -49,8 +55,8 @@ $files = Get-ChildItem $packDir -Recurse -File |
         }
     }
 $doc.files = $files
-$doc | ConvertTo-Json -Depth 4 | Set-Content $inZipManifest -Encoding UTF8
-
+$json = $doc | ConvertTo-Json -Depth 4
+Write-Utf8NoBom $inZipManifest $json
 $zipName = "PortableLethe-$Version-win-x64.zip"
 $zip = Join-Path $WorkDir $zipName
 Write-Host "zipping $zipName ..."
@@ -74,8 +80,8 @@ $releaseManifest = [pscustomobject]@{
     files = $files
 }
 $manifestPath = Join-Path $serveDir "framework-manifest.json"
-$releaseManifest | ConvertTo-Json -Depth 4 | Set-Content $manifestPath -Encoding UTF8
-
+$json = $releaseManifest | ConvertTo-Json -Depth 4
+Write-Utf8NoBom $manifestPath $json
 Write-Host ""
 Write-Host "fixture ready"
 Write-Host "  serve dir : $serveDir"
