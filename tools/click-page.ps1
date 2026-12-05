@@ -15,6 +15,13 @@ param(
     [switch]$List
 )
 
+# UI Automation, not the physical mouse: the old click moved the real cursor with SetCursorPos and
+# injected LEFTDOWN/LEFTUP, so an acceptance run took the machine over, needed the window in front,
+# and reported success even when it clicked something else. Invoke() is a message to the button; a
+# failure raises "element not found" instead of guessing.
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+
 Add-Type -Namespace LP -Name U -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, System.IntPtr l);
 public delegate bool EnumProc(System.IntPtr h, System.IntPtr l);
@@ -22,10 +29,8 @@ public delegate bool EnumProc(System.IntPtr h, System.IntPtr l);
 [DllImport("user32.dll")] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern System.IntPtr GetDlgItem(System.IntPtr h, int id);
-[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, System.IntPtr e);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
-[DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+[DllImport("user32.dll")] public static extern bool PostMessage(System.IntPtr h, uint msg, System.IntPtr wp, System.IntPtr lp);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 '@
 
@@ -80,17 +85,20 @@ if ($win -eq [System.IntPtr]::Zero) { Write-Output "page not found"; exit 2 }
 $btn = [LP.U]::GetDlgItem($win, $Id)
 if ($btn -eq [System.IntPtr]::Zero) { Write-Output "button $Id not found"; exit 3 }
 
-[LP.U]::SetForegroundWindow($win) | Out-Null
-Start-Sleep -Milliseconds 200
+$element = [System.Windows.Automation.AutomationElement]::FromHandle($btn)
+$invoke = $null
+if ($element.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+    $invoke.Invoke()
+    Write-Output "clicked $Class/$Id (UI Automation invoke)"
+    exit 0
+}
 
-$r = New-Object LP.U+RECT
-[LP.U]::GetWindowRect($btn, [ref]$r) | Out-Null
-$x = [int](($r.Left + $r.Right) / 2)
-$y = [int](($r.Top + $r.Bottom) / 2)
-[LP.U]::SetCursorPos($x, $y) | Out-Null
-Start-Sleep -Milliseconds 200
-[LP.U]::mouse_event(0x0002, 0, 0, 0, [System.IntPtr]::Zero)
-Start-Sleep -Milliseconds 70
-[LP.U]::mouse_event(0x0004, 0, 0, 0, [System.IntPtr]::Zero)
-Write-Output "clicked $Class/$Id at $x,$y"
-exit 0
+# An owner-draw button can refuse the Invoke pattern; BM_CLICK still reaches its parent as
+# BN_CLICKED, which is the same path a real click takes.
+if ([LP.U]::PostMessage($btn, 0x00F5, [System.IntPtr]::Zero, [System.IntPtr]::Zero)) {
+    Write-Output "clicked $Class/$Id (BM_CLICK)"
+    exit 0
+}
+
+Write-Output "button $Class/$Id did not accept a click"
+exit 4
