@@ -240,6 +240,9 @@ internal static class UrlPatch
         "cloudfront.net",
     };
 
+    /// <summary>The host the local server replays against when nothing else is known.</summary>
+    private const string DefaultCdnHost = "download.limbuscompanycdn.org";
+
     private static readonly HashSet<string> Logged = new();
     private static readonly HashSet<string> Blocked = new();
     private static readonly HashSet<string> Bypassed = new();
@@ -281,7 +284,11 @@ internal static class UrlPatch
                     return;
                 }
 
-                target = $"http://127.0.0.1:{Port}/portablelethe/aa{uri.AbsolutePath}{uri.Query}";
+                // The CDN is not one bucket: Addressables content is on `download.`, the FMOD
+                // patch manifest on `downloadfmod.`, the localize patch manifest on
+                // `downloadcommon.`. Keeping the host in the local path is what lets the server
+                // replay the request at the bucket it actually came from.
+                target = $"http://127.0.0.1:{Port}/portablelethe/aa/{CdnOrigin(uri.Host)}{uri.AbsolutePath}{uri.Query}";
             }
             else if (BlockUnknownHosts)
             {
@@ -365,6 +372,16 @@ internal static class UrlPatch
 
         return false;
     }
+
+    /// <summary>
+    /// The bucket the local server should fetch from. Lethe's own mirror is a stand-in for the
+    /// main bucket, so it maps back to it; every other accepted CDN host is kept verbatim so a
+    /// patch manifest request never silently turns into a 404 on the wrong bucket.
+    /// </summary>
+    private static string CdnOrigin(string host) =>
+        host.Equals("assets.lethelc.site", StringComparison.OrdinalIgnoreCase)
+            ? DefaultCdnHost
+            : host.ToLowerInvariant();
 
     /// <summary>
     /// A bundle as Addressables names it (`&lt;name&gt;_&lt;32hex&gt;.bundle`), which is what
