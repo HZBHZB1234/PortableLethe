@@ -39,6 +39,7 @@ $sources = @(
     (Join-Path $here "native_test_main.c"),
     (Join-Path $doorstop "src\windows\limbus_hash.c"),
     (Join-Path $doorstop "src\windows\limbus_zip.c"),
+    (Join-Path $doorstop "src\windows\limbus_str.c"),
     (Join-Path $doorstop "src\windows\wincrt.c"),
     (Join-Path $doorstop "src\windows\vendor\miniz\miniz.c")
 )
@@ -56,7 +57,8 @@ $flags = @(
 Write-Host "[1/3] building native test host ..."
 Push-Location $root
 try {
-    & gcc @flags @sources -lgcc -lkernel32 -luser32 -o $exe
+    # -lbcrypt: limbus_hash.c hashes through Windows CNG (an OS DLL, nothing shipped).
+    & gcc @flags @sources -lgcc -lkernel32 -luser32 -lbcrypt -o $exe
     if ($LASTEXITCODE -ne 0) { throw "gcc failed (exit $LASTEXITCODE)" }
 }
 finally { Pop-Location }
