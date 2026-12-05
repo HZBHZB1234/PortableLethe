@@ -45,17 +45,30 @@ public static class LetheConfig
 
     private static void SetKey(List<string> lines, string key, string value)
     {
-        var prefix = key + " =";
         for (var i = 0; i < lines.Count; i++)
         {
-            if (lines[i].TrimStart().StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            {
-                lines[i] = $"{key} = {value}";
-                return;
-            }
+            if (!IsKey(lines[i], key)) continue;
+            lines[i] = $"{key} = {value}";
+            return;
         }
 
         var section = lines.FindIndex(l => l.Trim().Equals(Section, StringComparison.OrdinalIgnoreCase));
         lines.Insert(section < 0 ? 0 : section + 1, $"{key} = {value}");
+    }
+
+    /// <summary>
+    /// True when the line assigns <paramref name="key"/>. BepInEx writes `key = value`, but a
+    /// hand-edited file may have any spacing around the '=', and matching only one spelling used to
+    /// append a second copy of the key instead of replacing it.
+    /// </summary>
+    private static bool IsKey(string line, string key)
+    {
+        var text = line.TrimStart();
+        if (text.Length == 0 || text[0] is '#' or ';' or '[') return false;
+
+        var equals = text.IndexOf('=');
+        if (equals < 0) return false;
+
+        return text[..equals].Trim().Equals(key, StringComparison.OrdinalIgnoreCase);
     }
 }

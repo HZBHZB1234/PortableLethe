@@ -173,7 +173,7 @@ static async Task<int> LiveAsync(string? assetUrl, bool useCache)
     var root = Path.Combine(Path.GetTempPath(), "portablelethe-livecheck");
     Paths.Initialize(root);
     Log.Initialize(Path.Combine(Paths.LogsDir, "livecheck.log"));
-    Log.Sink = line => Console.WriteLine($"  [log] {line}");
+    Log.Sink = (_, line) => Console.WriteLine($"  [log] {line}");
 
     // measure, don't inherit yesterday's answer (pass --cached to exercise the cache instead)
     if (!useCache) Router.InvalidateCaches();
@@ -201,7 +201,7 @@ static async Task<int> ResumeAsync(string url)
     var root = Path.Combine(Path.GetTempPath(), "portablelethe-resumecheck");
     Paths.Initialize(root);
     Log.Initialize(Path.Combine(Paths.LogsDir, "resume.log"));
-    Log.Sink = line => Console.WriteLine($"  [log] {line}");
+    Log.Sink = (_, line) => Console.WriteLine($"  [log] {line}");
 
     var dest = Path.Combine(Paths.Root, "resume-test.bin");
     Http.DiscardPartial(dest);
