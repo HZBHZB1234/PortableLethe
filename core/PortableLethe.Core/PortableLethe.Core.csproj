@@ -10,4 +10,10 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Offline CN route table, used only to order download candidates. Regenerate with
+         tools/gen-chnroute.ps1; the logical name is what ChnRoute.cs looks for. -->
+    <EmbeddedResource Include="Data\chnroute-cn.txt" LogicalName="PortableLethe.Core.Data.chnroute-cn.txt" />
+  </ItemGroup>
+
 </Project>

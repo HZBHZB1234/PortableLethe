@@ -1,164 +1,382 @@
-using System.Diagnostics;
 using System.Text.Json;
 
 namespace PortableLethe.Core;
 
-/// <summary>Which prefix to put in front of GitHub URLs ("" = direct).</summary>
-public sealed class Route
+/// <summary>One way of reaching GitHub: an acceleration prefix, or the empty prefix for direct.</summary>
+public sealed class RouteCandidate
 {
     public string Prefix { get; init; } = "";
     public string Label { get; init; } = "direct";
 
-    /// <summary>Only GitHub hosts are accelerated; other downloads go direct.</summary>
+    public bool IsDirect => Prefix.Length == 0;
+
+    /// <summary>Only GitHub hosts are accelerated, and only over https; everything else is direct.</summary>
     public string Wrap(string url)
     {
         if (Prefix.Length == 0) return url;
         if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return url;
-        var isGitHub = url.Contains("://github.com/", StringComparison.OrdinalIgnoreCase)
-                       || url.Contains("://objects.githubusercontent.com/", StringComparison.OrdinalIgnoreCase)
-                       || url.Contains("://raw.githubusercontent.com/", StringComparison.OrdinalIgnoreCase)
-                       || url.Contains("://gist.githubusercontent.com/", StringComparison.OrdinalIgnoreCase);
-        return isGitHub ? Prefix + url : url;
+        if (!Router.IsGitHubUrl(url)) return url;
+        return Prefix + url;
     }
+
+    public override string ToString() => Label;
+}
+
+/// <summary>One fetch attempt: the candidate that produced <paramref name="Url"/>.</summary>
+public readonly record struct RouteTarget(RouteCandidate Candidate, string Url);
+
+/// <summary>
+/// The ordered list of ways to fetch something, plus why it was ordered that way.
+///
+/// There is deliberately no single "the route": every caller walks the candidates and moves on
+/// when one fails, so a wrong country guess costs seconds instead of a failed launch.
+/// </summary>
+public sealed class RoutePlan
+{
+    public IReadOnlyList<RouteCandidate> Candidates { get; init; } = Array.Empty<RouteCandidate>();
+    public string Label { get; init; } = "direct";
+    public string Reason { get; init; } = "";
+    public string? Country { get; init; }
+    public string? CountrySource { get; init; }
+
+    /// <summary>False for <c>AccelMode=direct</c>: the user asked for no third-party hop at all.</summary>
+    public bool Probe { get; init; } = true;
+
+    public bool IsChina => string.Equals(Country, "CN", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Candidate URLs for <paramref name="url"/>, in order, without duplicates.</summary>
+    public IReadOnlyList<string> Urls(string url) => Targets(url).Select(t => t.Url).ToList();
+
+    /// <summary>
+    /// Candidate URL + the candidate that produced it, in order, without duplicates. Callers
+    /// use this so a failure can be attributed to the exact channel that failed.
+    /// </summary>
+    public IReadOnlyList<RouteTarget> Targets(string url)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<RouteTarget>(Candidates.Count);
+        foreach (var candidate in Candidates)
+        {
+            var wrapped = candidate.Wrap(url);
+            if (seen.Add(wrapped)) list.Add(new RouteTarget(candidate, wrapped));
+        }
+
+        return list;
+    }
+
+    public RoutePlan With(IReadOnlyList<RouteCandidate> candidates, string label, string reason) => new()
+    {
+        Candidates = candidates,
+        Label = label,
+        Reason = reason,
+        Country = Country,
+        CountrySource = CountrySource,
+        Probe = Probe,
+    };
 }
 
 /// <summary>
-/// Decides whether to reach GitHub directly or through an acceleration prefix.
-/// Primary signal: the machine's egress country. Fallback: measured latency.
-/// Result is cached for a few hours so startup stays fast.
+/// Chooses how to reach GitHub, then proves the choice before trusting it.
+///
+/// History matters here: the previous implementation raced HEAD requests against
+/// <c>github.com/favicon.ico</c> and cached the winner for six hours. That measured
+/// time-to-first-byte of a tiny object, which is the one thing a reset-after-1MB connection
+/// does perfectly — so a mainland user was pinned to a direct GitHub connection that could
+/// never finish a 17 MB release asset (docs/06-选路失败复盘.md has the full post-mortem).
+///
+/// The rules now:
+/// <list type="number">
+/// <item>egress country decides the <b>starting order</b> only (China/unknown → mirror first);
+/// sources are probed concurrently and a single answer is enough;</item>
+/// <item>before a large download the candidates are tested against the <b>real asset</b> with a
+/// ranged 64 KB GET (<see cref="Http.ProbeAsync"/>), and only a candidate that actually delivers
+/// bytes keeps its place at the front;</item>
+/// <item>a failure anywhere demotes that candidate for the rest of the process and wipes the
+/// cache, so the next launch re-probes instead of repeating the mistake for hours.</item>
+/// </list>
 /// </summary>
 public static class Router
 {
-    private static readonly string CacheFile = Path.Combine(Paths.StateDir, "route.json");
-    private static readonly TimeSpan CacheTtl = TimeSpan.FromHours(6);
+    private const int CacheVersion = 2;
 
-    private const string LatencyTarget = "https://github.com/favicon.ico";
+    private static string RouteCacheFile => Path.Combine(Paths.StateDir, "route.json");
+    private static string ProbeCacheFile => Path.Combine(Paths.StateDir, "probe.json");
 
-    private static readonly string[] GeoEndpoints =
+    private static readonly object Gate = new();
+
+    /// <summary>Prefixes that already failed this process; they are pushed to the back.</summary>
+    private static readonly HashSet<string> FailedPrefixes = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly JsonSerializerOptions Json = new()
     {
-        "https://api.ip.sb/geoip",
-        "https://ipapi.co/json/",
-        "http://ip-api.com/json/?fields=countryCode",
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true,
     };
 
-    public static async Task<Route> ResolveAsync(LauncherConfig cfg, CancellationToken ct)
+    public static bool IsGitHubUrl(string url) =>
+        url.Contains("://github.com/", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("://objects.githubusercontent.com/", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("://raw.githubusercontent.com/", StringComparison.OrdinalIgnoreCase)
+        || url.Contains("://gist.githubusercontent.com/", StringComparison.OrdinalIgnoreCase);
+
+    // ------------------------------------------------------------------ resolve
+
+    public static async Task<RoutePlan> ResolveAsync(LauncherConfig cfg, CancellationToken ct)
     {
-        if (string.Equals(cfg.AccelMode, "direct", StringComparison.OrdinalIgnoreCase))
-            return new Route { Prefix = "", Label = "direct (config)" };
+        var mode = (cfg.AccelMode ?? "auto").Trim().ToLowerInvariant();
+        var prefixes = Prefixes(cfg);
 
-        if (string.Equals(cfg.AccelMode, "proxy", StringComparison.OrdinalIgnoreCase))
+        if (mode == "direct")
         {
-            var forced = cfg.AccelPrefixes.FirstOrDefault() ?? "";
-            return new Route { Prefix = forced, Label = $"proxy (config) {forced}" };
-        }
-
-        if (TryReadCache(out var cached)) return cached;
-
-        var country = await DetectCountryAsync(ct).ConfigureAwait(false);
-        Log.Info($"出口 IP 归属: {country ?? "未知"}");
-
-        Route route;
-        if (country == "CN")
-        {
-            route = new Route { Prefix = cfg.AccelPrefixes.FirstOrDefault() ?? "", Label = "proxy (CN)" };
-        }
-        else if (country is null)
-        {
-            route = await PickByLatencyAsync(cfg, ct).ConfigureAwait(false);
-        }
-        else
-        {
-            route = new Route { Prefix = "", Label = $"direct ({country})" };
-        }
-
-        WriteCache(route);
-        return route;
-    }
-
-    private static async Task<string?> DetectCountryAsync(CancellationToken ct)
-    {
-        foreach (var endpoint in GeoEndpoints)
-        {
-            try
+            return new RoutePlan
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromSeconds(6));
-                var json = await Http.GetStringAsync(endpoint, timeout.Token).ConfigureAwait(false);
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
-                foreach (var key in new[] { "country_code", "countryCode", "country" })
-                {
-                    if (root.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String)
-                    {
-                        var code = value.GetString();
-                        if (string.IsNullOrWhiteSpace(code)) continue;
-                        return code!.Trim().ToUpperInvariant();
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"出口 IP 探测失败 ({endpoint}): {ex.Message}");
-            }
+                Candidates = new[] { Direct },
+                Label = "direct (config)",
+                Reason = "AccelMode=direct：按配置完全不使用加速前缀",
+                Probe = false,
+            };
         }
 
-        return null;
-    }
-
-    private static async Task<Route> PickByLatencyAsync(LauncherConfig cfg, CancellationToken ct)
-    {
-        var direct = await MeasureAsync(LatencyTarget, ct).ConfigureAwait(false);
-        Log.Info($"直连 GitHub 延迟: {Describe(direct)}");
-
-        var bestPrefix = "";
-        var best = direct;
-        foreach (var prefix in cfg.AccelPrefixes)
+        if (mode == "proxy")
         {
-            var latency = await MeasureAsync(prefix + LatencyTarget, ct).ConfigureAwait(false);
-            Log.Info($"加速 {prefix} 延迟: {Describe(latency)}");
-            if (latency < best)
+            var forced = prefixes.Select(AsCandidate).Append(Direct).ToArray();
+            return new RoutePlan
             {
-                best = latency;
-                bestPrefix = prefix;
+                Candidates = forced,
+                Label = $"proxy (config) {prefixes.FirstOrDefault() ?? "（未配置前缀）"}",
+                Reason = "AccelMode=proxy：按配置强制先走加速前缀",
+            };
+        }
+
+        if (TryReadRouteCache(cfg, out var cached))
+        {
+            Log.Info($"沿用缓存的下载通道: {cached.Label}");
+            return cached;
+        }
+
+        var verdict = await GeoProbe
+            .DetectAsync(cfg.GeoEndpoints, TimeSpan.FromSeconds(Math.Max(1, cfg.GeoTimeoutSeconds)), ct)
+            .ConfigureAwait(false);
+
+        Log.Info(verdict.Country is null
+            ? $"出口 IP 归属: 未知（{verdict.Detail}）"
+            : $"出口 IP 归属: {verdict.Country}（{HostOf(verdict.Source)}，{verdict.Detail}）");
+
+        // China and "unknown" both start with the mirror. Unknown used to start with direct,
+        // which meant the worse the network (i.e. the more the probe failed), the more surely we
+        // picked the channel that cannot deliver the file.
+        var mirrorFirst = verdict.Country is null || string.Equals(verdict.Country, "CN", StringComparison.OrdinalIgnoreCase);
+
+        var candidates = new List<RouteCandidate>();
+        if (mirrorFirst) candidates.AddRange(prefixes.Select(AsCandidate));
+        candidates.Add(Direct);
+        if (!mirrorFirst) candidates.AddRange(prefixes.Select(AsCandidate));
+
+        var china = string.Equals(verdict.Country, "CN", StringComparison.OrdinalIgnoreCase);
+        var plan = new RoutePlan
+        {
+            Candidates = candidates,
+            Country = verdict.Country,
+            CountrySource = verdict.Source,
+            Label = china ? "proxy (CN)"
+                : verdict.Country is null ? "镜像优先（归属未知）"
+                : $"direct ({verdict.Country})",
+            Reason = china
+                ? "归属 CN → 镜像优先"
+                : verdict.Country is null
+                    ? "归属探测无结论 → 镜像优先（能力探测再定）"
+                    : $"归属 {verdict.Country} → 直连优先",
+        };
+
+        WriteRouteCache(plan);
+        return plan;
+    }
+
+    // ------------------------------------------------------------------ capability
+
+    /// <summary>
+    /// Tests every candidate against <paramref name="assetUrl"/> and puts the ones that really
+    /// deliver bytes in front (fastest first). Candidates that fail stay in the list as a last
+    /// resort — a probe is evidence, not a verdict.
+    /// </summary>
+    public static async Task<RoutePlan> RankForAsync(RoutePlan plan, LauncherConfig cfg, string assetUrl,
+                                                     CancellationToken ct)
+    {
+        if (!plan.Probe || !IsGitHubUrl(assetUrl)) return plan;
+
+        if (TryReadProbeCache(assetUrl, cfg, out var cachedOrder, out var cachedDetail))
+        {
+            var fromCache = Reorder(plan, cachedOrder);
+            Log.Info($"沿用探测结果: {cachedDetail}");
+            return plan.With(fromCache, plan.Label, plan.Reason);
+        }
+
+        var bytes = Math.Clamp(cfg.ProbeBytes, 1024, 1 << 20);
+        var deadline = TimeSpan.FromSeconds(Math.Clamp(cfg.ProbeDeadlineSeconds, 1, 60));
+
+        var probes = plan.Candidates
+            .Select(candidate => (candidate, task: Http.ProbeAsync(candidate.Wrap(assetUrl), bytes, deadline, ct)))
+            .ToArray();
+        var results = await Task.WhenAll(probes.Select(p => p.task)).ConfigureAwait(false);
+
+        var deliverable = new List<RouteCandidate>();
+        var elapsed = new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase);
+        var fallback = new List<RouteCandidate>();
+        var detail = new List<string>();
+
+        for (var i = 0; i < probes.Length; i++)
+        {
+            var candidate = probes[i].candidate;
+            var result = results[i];
+            Log.Info($"探测 {candidate.Label}: {result.Describe()}");
+            detail.Add($"{candidate.Label}={result.Describe()}");
+
+            if (result.Ok && !IsFailed(candidate.Prefix))
+            {
+                deliverable.Add(candidate);
+                elapsed[candidate.Prefix] = result.Elapsed;
+            }
+            else
+            {
+                fallback.Add(candidate);
             }
         }
 
-        var label = bestPrefix.Length == 0 ? "direct (latency)" : $"proxy (latency) {bestPrefix}";
-        return new Route { Prefix = bestPrefix, Label = label };
+        // a candidate that really delivered bytes goes first (fastest first); the rest keep
+        // their heuristic order behind it as a last resort
+        var ordered = deliverable
+            .OrderBy(c => elapsed[c.Prefix])
+            .Concat(fallback)
+            .Distinct()
+            .ToList();
+        if (ordered.Count == 0) ordered = plan.Candidates.ToList();
+
+        Log.Info($"下载顺序: {string.Join(" > ", ordered.Select(c => c.Label))}");
+
+        WriteProbeCache(assetUrl, ordered.Select(c => c.Prefix).ToList(), string.Join("; ", detail));
+        return plan.With(ordered, plan.Label, plan.Reason);
     }
 
-    private static async Task<TimeSpan> MeasureAsync(string url, CancellationToken ct)
+    // ------------------------------------------------------------------ failures
+
+    /// <summary>
+    /// Records that a candidate failed to deliver. The prefix is demoted for the rest of this
+    /// process and the caches are dropped, so the next launch starts from evidence again instead
+    /// of repeating a stale decision. (The old code had an Invalidate method nobody called.)
+    /// </summary>
+    public static void ReportFailure(string prefix)
     {
-        var best = TimeSpan.MaxValue;
-        for (var i = 0; i < 2; i++)
+        lock (Gate) FailedPrefixes.Add(prefix ?? "");
+        var label = string.IsNullOrEmpty(prefix) ? "direct" : prefix;
+        Log.Warn($"通道失败已记录: {label}（下次启动重新探测）");
+        InvalidateCaches();
+    }
+
+    public static bool IsFailed(string prefix)
+    {
+        lock (Gate) return FailedPrefixes.Contains(prefix ?? "");
+    }
+
+    public static void InvalidateCaches()
+    {
+        try { if (File.Exists(RouteCacheFile)) File.Delete(RouteCacheFile); } catch { }
+        try { if (File.Exists(ProbeCacheFile)) File.Delete(ProbeCacheFile); } catch { }
+    }
+
+    /// <summary>Kept for callers that only know the wrapped URL.</summary>
+    public static void InvalidateCache() => InvalidateCaches();
+
+    // ------------------------------------------------------------------ helpers
+
+    private static readonly RouteCandidate Direct = new() { Prefix = "", Label = "direct" };
+
+    private static List<string> Prefixes(LauncherConfig cfg) =>
+        (cfg.AccelPrefixes ?? new List<string>())
+        .Where(p => !string.IsNullOrWhiteSpace(p))
+        .Select(p => p.Trim())
+        .ToList();
+
+    private static RouteCandidate AsCandidate(string prefix) => new()
+    {
+        Prefix = prefix,
+        Label = HostOf(prefix) ?? prefix,
+    };
+
+    private static string? HostOf(string? url) =>
+        Uri.TryCreate(url ?? "", UriKind.Absolute, out var uri) ? uri.Host : url;
+
+    private static List<RouteCandidate> Reorder(RoutePlan plan, IReadOnlyList<string> prefixes)
+    {
+        var ordered = new List<RouteCandidate>(plan.Candidates.Count);
+        foreach (var prefix in prefixes)
         {
-            var sw = Stopwatch.StartNew();
-            var latency = await Http.LatencyAsync(url, ct).ConfigureAwait(false);
-            sw.Stop();
-            if (latency == TimeSpan.MaxValue) return TimeSpan.MaxValue;
-            if (latency < best) best = latency;
+            var match = plan.Candidates.FirstOrDefault(
+                c => string.Equals(c.Prefix, prefix, StringComparison.OrdinalIgnoreCase));
+            if (match is not null && !ordered.Contains(match)) ordered.Add(match);
         }
-        return best;
+
+        foreach (var candidate in plan.Candidates)
+            if (!ordered.Contains(candidate)) ordered.Add(candidate);
+
+        // a prefix that failed this process never gets its old place back
+        return ordered.OrderBy(c => IsFailed(c.Prefix) ? 1 : 0).ToList();
     }
 
-    private static string Describe(TimeSpan span) =>
-        span == TimeSpan.MaxValue ? "不可达" : $"{span.TotalMilliseconds:F0} ms";
+    // ------------------------------------------------------------------ route cache
 
-    private static bool TryReadCache(out Route route)
+    private sealed class RouteCache
     {
-        route = new Route();
+        public int Version { get; set; }
+        public DateTime At { get; set; }
+        public string? Country { get; set; }
+        public string? CountrySource { get; set; }
+        public string Label { get; set; } = "";
+        public string Reason { get; set; } = "";
+        public List<string> Order { get; set; } = new();
+    }
+
+    private static bool TryReadRouteCache(LauncherConfig cfg, out RoutePlan plan)
+    {
+        plan = new RoutePlan();
         try
         {
-            if (!File.Exists(CacheFile)) return false;
-            using var doc = JsonDocument.Parse(File.ReadAllText(CacheFile));
-            var at = doc.RootElement.GetProperty("at").GetDateTime();
-            if (DateTime.UtcNow - at > CacheTtl) return false;
-            route = new Route
+            if (!File.Exists(RouteCacheFile)) return false;
+            var cache = JsonSerializer.Deserialize<RouteCache>(File.ReadAllText(RouteCacheFile), Json);
+            if (cache is null || cache.Version != CacheVersion) return false;
+            if (DateTime.UtcNow - cache.At > TimeSpan.FromMinutes(Math.Max(1, cfg.RouteCacheMinutes))) return false;
+
+            var candidates = new List<RouteCandidate>();
+            foreach (var prefix in cache.Order)
             {
-                Prefix = doc.RootElement.GetProperty("prefix").GetString() ?? "",
-                Label = doc.RootElement.GetProperty("label").GetString() ?? "cache",
+                if (prefix.Length == 0)
+                {
+                    if (!candidates.Contains(Direct)) candidates.Add(Direct);
+                    continue;
+                }
+
+                var match = Prefixes(cfg)
+                    .FirstOrDefault(p => string.Equals(p, prefix, StringComparison.OrdinalIgnoreCase));
+                if (match is null) continue;
+                var candidate = AsCandidate(match);
+                if (!candidates.Contains(candidate)) candidates.Add(candidate);
+            }
+
+            foreach (var prefix in Prefixes(cfg))
+            {
+                var candidate = AsCandidate(prefix);
+                if (!candidates.Contains(candidate)) candidates.Add(candidate);
+            }
+
+            if (!candidates.Contains(Direct)) candidates.Add(Direct);
+
+            plan = new RoutePlan
+            {
+                Candidates = candidates.OrderBy(c => IsFailed(c.Prefix) ? 1 : 0).ToList(),
+                Label = cache.Label,
+                Reason = cache.Reason,
+                Country = cache.Country,
+                CountrySource = cache.CountrySource,
             };
-            Log.Info($"沿用缓存的下载通道: {route.Label}");
             return true;
         }
         catch
@@ -167,16 +385,22 @@ public static class Router
         }
     }
 
-    private static void WriteCache(Route route)
+    private static void WriteRouteCache(RoutePlan plan)
     {
         try
         {
-            File.WriteAllText(CacheFile, JsonSerializer.Serialize(new
+            Directory.CreateDirectory(Paths.StateDir);
+            var payload = new RouteCache
             {
-                prefix = route.Prefix,
-                label = route.Label,
-                at = DateTime.UtcNow,
-            }));
+                Version = CacheVersion,
+                At = DateTime.UtcNow,
+                Country = plan.Country,
+                CountrySource = plan.CountrySource,
+                Label = plan.Label,
+                Reason = plan.Reason,
+                Order = plan.Candidates.Select(c => c.Prefix).ToList(),
+            };
+            File.WriteAllText(RouteCacheFile, JsonSerializer.Serialize(payload, Json));
         }
         catch (Exception ex)
         {
@@ -184,9 +408,64 @@ public static class Router
         }
     }
 
-    /// <summary>Drops the cache so the next boot re-probes (used after repeated failures).</summary>
-    public static void InvalidateCache()
+    // ------------------------------------------------------------------ probe cache
+
+    private sealed class ProbeCacheEntry
     {
-        try { if (File.Exists(CacheFile)) File.Delete(CacheFile); } catch { }
+        public DateTime At { get; set; }
+        public List<string> Order { get; set; } = new();
+        public string Detail { get; set; } = "";
+    }
+
+    private static bool TryReadProbeCache(string assetUrl, LauncherConfig cfg, out List<string> order,
+                                          out string detail)
+    {
+        order = new List<string>();
+        detail = "";
+        try
+        {
+            if (!File.Exists(ProbeCacheFile)) return false;
+            var all = JsonSerializer.Deserialize<Dictionary<string, ProbeCacheEntry>>(
+                File.ReadAllText(ProbeCacheFile), Json);
+            if (all is null || !all.TryGetValue(assetUrl, out var entry)) return false;
+            if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(Math.Max(1, cfg.RouteCacheMinutes))) return false;
+            if (entry.Order.Any(IsFailed)) return false;
+
+            order = entry.Order;
+            detail = entry.Detail;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void WriteProbeCache(string assetUrl, List<string> order, string detail)
+    {
+        try
+        {
+            Directory.CreateDirectory(Paths.StateDir);
+            var all = new Dictionary<string, ProbeCacheEntry>(StringComparer.OrdinalIgnoreCase);
+            if (File.Exists(ProbeCacheFile))
+            {
+                var parsed = JsonSerializer.Deserialize<Dictionary<string, ProbeCacheEntry>>(
+                    File.ReadAllText(ProbeCacheFile), Json);
+                if (parsed is not null)
+                    foreach (var pair in parsed) all[pair.Key] = pair.Value;
+            }
+
+            // keep the file small: drop entries older than a day
+            foreach (var stale in all.Where(p => DateTime.UtcNow - p.Value.At > TimeSpan.FromDays(1))
+                                     .Select(p => p.Key).ToList())
+                all.Remove(stale);
+
+            all[assetUrl] = new ProbeCacheEntry { At = DateTime.UtcNow, Order = order, Detail = detail };
+            File.WriteAllText(ProbeCacheFile, JsonSerializer.Serialize(all, Json));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"写 probe 缓存失败: {ex.Message}");
+        }
     }
 }

@@ -21,6 +21,12 @@ public sealed class ServerManifest
 /// <summary>
 /// Keeps the server package in sync with our own release manifest and returns the
 /// directory the runner should start.
+///
+/// Every network step walks the candidate list from <see cref="RoutePlan"/> instead of betting
+/// the launch on one channel: the manifest is fetched through the first prefix that answers,
+/// and the package itself is fetched after a capability probe has proved which candidate really
+/// delivers bytes. A truncated transfer keeps its <c>.part</c>, so the next attempt (even on a
+/// different candidate) resumes by range instead of starting over.
 /// </summary>
 public static class ServerUpdater
 {
@@ -32,7 +38,7 @@ public static class ServerUpdater
         public string Entry { get; set; } = "OpenLethe.Server.exe";
     }
 
-    public static (string dir, string entry)? Ensure(LauncherConfig cfg, Route route, CancellationToken ct)
+    public static (string dir, string entry)? Ensure(LauncherConfig cfg, RoutePlan plan, CancellationToken ct)
     {
         var state = ReadState();
         var installedDir = state is null ? null : Path.Combine(Paths.ServerDir, state.Version);
@@ -52,30 +58,20 @@ public static class ServerUpdater
             return null;
         }
 
-        // Always ask for the manifest, synchronously: an update has to apply to THIS launch, so a
-        // stale package can never be the one that gets started. The request has its own short
-        // timeout, so a slow or offline network costs seconds at worst.
-        ServerManifest? manifest = null;
-        try
-        {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            // short fuse: a slow or blocked manifest costs a few seconds, never the launch
-            cts.CancelAfter(TimeSpan.FromSeconds(5));
-            manifest = FetchManifest(cfg, route, cts.Token);
-        }
-        catch (Exception ex)
+        var manifest = FetchManifestWithFallback(cfg, plan, ct);
+        if (manifest is null)
         {
             if (haveInstalled)
             {
-                Log.Warn($"获取服务端清单失败，沿用已安装版本 {state!.Version}: {ex.Message}");
+                Log.Warn($"获取服务端清单失败，沿用已安装版本 {state!.Version}");
                 return (installedDir!, state!.Entry);
             }
 
-            Log.Error("获取服务端清单失败", ex);
+            Log.Error("获取服务端清单失败，且本机没有已安装版本");
             return null;
         }
 
-        if (manifest is null || string.IsNullOrWhiteSpace(manifest.Url))
+        if (string.IsNullOrWhiteSpace(manifest.Url))
         {
             if (haveInstalled)
             {
@@ -113,39 +109,87 @@ public static class ServerUpdater
         var entry = Path.Combine(dir, manifest.Entry);
         var zip = Path.Combine(Paths.StateDir, $"server-{manifest.Version}.zip");
 
-        try
-        {
-            var url = route.Wrap(manifest.Url);
-            Log.Info($"下载服务端 {manifest.Version}: {url}");
-            var progress = Http.Percent("  下载中");
-            Http.DownloadAsync(url, zip, ct, progress).GetAwaiter().GetResult();
+        // prove which candidate can actually move 17 MB before picking one
+        var ranked = Router.RankForAsync(plan, cfg, manifest.Url, ct).GetAwaiter().GetResult();
 
-            if (!string.IsNullOrWhiteSpace(manifest.Sha256))
+        foreach (var target in ranked.Targets(manifest.Url))
+        {
+            var candidate = target.Candidate;
+            var label = candidate.Label;
+            try
             {
-                var actual = Http.Sha256Of(zip);
-                if (!string.Equals(actual, manifest.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"sha256 不匹配（期望 {manifest.Sha256}，实际 {actual}）");
+                Log.Info($"下载服务端 {manifest.Version}（{label}）: {target.Url}");
+                var progress = Http.Percent("  下载中");
+                Http.DownloadAsync(target.Url, zip, ct, progress).GetAwaiter().GetResult();
+
+                if (!string.IsNullOrWhiteSpace(manifest.Sha256))
+                {
+                    var actual = Http.Sha256Of(zip);
+                    if (!string.Equals(actual, manifest.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // bytes from this channel are wrong: keep nothing, try the next candidate
+                        Http.DiscardPartial(zip);
+                        throw new InvalidOperationException($"sha256 不匹配（期望 {manifest.Sha256}，实际 {actual}）");
+                    }
+                }
+
+                var staging = dir + ".new";
+                if (Directory.Exists(staging)) Directory.Delete(staging, true);
+                Directory.CreateDirectory(staging);
+                ZipFile.ExtractToDirectory(zip, staging, overwriteFiles: true);
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                Directory.Move(staging, dir);
+
+                WriteState(new State { Version = manifest.Version, Entry = manifest.Entry });
+                CleanupOldVersions(manifest.Version);
+                try { File.Delete(zip); } catch { }
+
+                Log.Info($"服务端安装完成: {manifest.Version}");
+                return (dir, manifest.Entry);
             }
-
-            var staging = dir + ".new";
-            if (Directory.Exists(staging)) Directory.Delete(staging, true);
-            Directory.CreateDirectory(staging);
-            ZipFile.ExtractToDirectory(zip, staging, overwriteFiles: true);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            Directory.Move(staging, dir);
-
-            WriteState(new State { Version = manifest.Version, Entry = manifest.Entry });
-            CleanupOldVersions(manifest.Version);
-            try { File.Delete(zip); } catch { }
-
-            Log.Info($"服务端安装完成: {manifest.Version}");
-            return (dir, manifest.Entry);
+            catch (OperationCanceledException)
+            {
+                // the whole launch is out of time; burning the remaining candidates helps nobody
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"通道失败（{label}）: {ex.Message}");
+                Router.ReportFailure(candidate.Prefix);
+            }
         }
-        catch (Exception ex)
+
+        Log.Error("所有下载通道都未能取得服务端包");
+        return null;
+    }
+
+    private static ServerManifest? FetchManifestWithFallback(LauncherConfig cfg, RoutePlan plan, CancellationToken ct)
+    {
+        var urls = plan.Urls(cfg.ServerManifestUrl);
+        var errors = new List<string>();
+
+        foreach (var url in urls)
         {
-            Log.Error("服务端更新失败", ex);
-            return null;
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                // a slow or blocked manifest costs a few seconds, never the launch
+                cts.CancelAfter(TimeSpan.FromSeconds(8));
+                Log.Info($"读取服务端清单: {url}");
+                var json = Http.GetStringAsync(url, cts.Token).GetAwaiter().GetResult();
+                var manifest = JsonSerializer.Deserialize<ServerManifest>(json, ServerManifest.JsonOptions);
+                if (manifest is not null) return manifest;
+                errors.Add($"{url}: 清单为空");
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{url}: {ex.Message}");
+                Log.Warn($"读取服务端清单失败（{url}）: {ex.Message}");
+            }
         }
+
+        if (errors.Count > 0) Log.Warn("清单候选全部失败: " + string.Join(" | ", errors));
+        return null;
     }
 
     /// <summary>
@@ -161,13 +205,6 @@ public static class ServerUpdater
 
         Log.Warn($"服务端版本号无法比较（清单 \"{candidate}\" / 本机 \"{installed}\"），按「不更新」处理");
         return 0;
-    }
-
-    private static ServerManifest? FetchManifest(LauncherConfig cfg, Route route, CancellationToken ct) {
-        var url = route.Wrap(cfg.ServerManifestUrl);
-        Log.Info($"读取服务端清单: {url}");
-        var json = Http.GetStringAsync(url, ct).GetAwaiter().GetResult();
-        return JsonSerializer.Deserialize<ServerManifest>(json, ServerManifest.JsonOptions);
     }
 
     private static State? ReadState()

@@ -7,6 +7,8 @@ core/UnityData/obj/
 core/UnityData/build/
 core/UnityData.Tests/bin/
 core/UnityData.Tests/obj/
+core/PortableLethe.Core.Tests/bin/
+core/PortableLethe.Core.Tests/obj/
 packaging/out/
 packaging/dist/
 
@@ -33,3 +35,6 @@ plugins/redirect/obj/
 _capture/
 _lethe_src/
 _analysis/
+
+# inbound support bundles (user logs etc.), kept out of history
+_incoming_*/

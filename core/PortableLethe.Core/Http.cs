@@ -1,9 +1,33 @@
+using System.Diagnostics;
 using System.Net;
-using System.Security.Cryptography;
 
 namespace PortableLethe.Core;
 
-/// <summary>Shared HTTP helpers: one client, resumable-ish downloads, hashing.</summary>
+/// <summary>One "can I actually download this?" measurement.</summary>
+public readonly struct ProbeResult
+{
+    public ProbeResult(bool ok, long bytes, TimeSpan elapsed, string? error)
+    {
+        Ok = ok;
+        Bytes = bytes;
+        Elapsed = elapsed;
+        Error = error;
+    }
+
+    public bool Ok { get; }
+    public long Bytes { get; }
+    public TimeSpan Elapsed { get; }
+    public string? Error { get; }
+
+    /// <summary>Throughput over the probe window; TTFB counts against it on purpose.</summary>
+    public double Kbps => Elapsed.TotalSeconds > 0 ? Bytes / 1024.0 / Elapsed.TotalSeconds : 0;
+
+    public string Describe() => Ok
+        ? $"{Elapsed.TotalMilliseconds:F0} ms，{Kbps:F0} KB/s"
+        : $"失败（{Error}）";
+}
+
+/// <summary>Shared HTTP helpers: one client, integrity-checked downloads, capability probes.</summary>
 public static class Http
 {
     public static readonly HttpClient Client = CreateClient();
@@ -19,7 +43,7 @@ public static class Http
             AllowAutoRedirect = followRedirects,
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(30) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("PortableLethe/0.1 (+https://github.com/HZBHZB1234)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("PortableLethe/0.2 (+https://github.com/HZBHZB1234)");
         return client;
     }
 
@@ -29,31 +53,129 @@ public static class Http
     public static async Task<string> GetStringAsync(string url, CancellationToken ct)
         => await Client.GetStringAsync(url, ct).ConfigureAwait(false);
 
-    /// <summary>Downloads to <paramref name="dest"/> via a .part file, reporting bytes.</summary>
+    /// <summary>
+    /// Answers "can this URL actually deliver bytes to me?", which is the only thing the route
+    /// chooser may act on. Connects, asks for the first <paramref name="bytes"/> of the real
+    /// object and requires that many bytes to arrive inside <paramref name="deadline"/>.
+    ///
+    /// This replaces the old HEAD-time-to-first-byte race, which was blind to the failure that
+    /// actually happens here: a GitHub release asset whose TTFB is fine and whose transfer is
+    /// reset after a few hundred kilobytes (see docs/06-选路失败复盘.md).
+    /// </summary>
+    public static async Task<ProbeResult> ProbeAsync(string url, long bytes, TimeSpan deadline,
+                                                     CancellationToken ct)
+    {
+        if (bytes <= 0) bytes = 1;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(deadline);
+        var watch = Stopwatch.StartNew();
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, bytes - 1);
+
+            using var response = await Client
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                .ConfigureAwait(false);
+
+            if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent))
+            {
+                watch.Stop();
+                return new ProbeResult(false, 0, watch.Elapsed, $"HTTP {(int)response.StatusCode}");
+            }
+
+            await using var source = await response.Content.ReadAsStreamAsync(timeout.Token)
+                .ConfigureAwait(false);
+            var buffer = new byte[1 << 16];
+            long got = 0;
+            while (got < bytes)
+            {
+                var want = (int)Math.Min(buffer.Length, bytes - got);
+                var read = await source.ReadAsync(buffer.AsMemory(0, want), timeout.Token)
+                    .ConfigureAwait(false);
+                if (read <= 0) break;
+                got += read;
+            }
+
+            watch.Stop();
+            if (got < bytes)
+                return new ProbeResult(false, got, watch.Elapsed, $"只收到 {got}/{bytes} 字节");
+            return new ProbeResult(true, got, watch.Elapsed, null);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            watch.Stop();
+            return new ProbeResult(false, 0, watch.Elapsed, $"超时 {deadline.TotalSeconds:F0}s");
+        }
+        catch (Exception ex)
+        {
+            watch.Stop();
+            return new ProbeResult(false, 0, watch.Elapsed, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Downloads <paramref name="url"/> to <paramref name="dest"/>, resuming a previous
+    /// <c>.part</c> when the server honours the range. A truncated transfer therefore costs the
+    /// remaining bytes instead of the whole package (the old code restarted at zero every time).
+    /// </summary>
     public static async Task<long> DownloadAsync(string url, string dest, CancellationToken ct,
                                                  IProgress<long>? progress = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         var part = dest + ".part";
 
+        long existing = 0;
+        if (File.Exists(part))
+        {
+            existing = new FileInfo(part).Length;
+            if (existing > 0) Log.Info($"  续传：已有 {existing / 1024} KB");
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (existing > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
+
         using var response = await Client
-            .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
             .ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
 
-        var total = response.Content.Headers.ContentLength ?? -1;
-        await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-        await using (var target = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))
+        // a server that ignores Range answers 200 with the whole body: restart from zero
+        if (existing > 0 && response.StatusCode != HttpStatusCode.PartialContent)
         {
-            var buffer = new byte[1 << 16];
-            long done = 0;
-            int read;
-            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            Log.Info("  服务器不支持续传，重新开始");
+            existing = 0;
+            try { File.Delete(part); } catch { }
+        }
+
+        var received = response.Content.Headers.ContentLength ?? -1;
+        var total = received >= 0 ? received + existing : -1;
+
+        try
+        {
+            await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+            await using (var target = new FileStream(part, existing > 0 ? FileMode.Append : FileMode.Create,
+                                                     FileAccess.Write, FileShare.None, 1 << 16, true))
             {
-                await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                done += read;
-                progress?.Report(total > 0 ? done * 100 / total : done);
+                var buffer = new byte[1 << 16];
+                long done = existing;
+                int read;
+                while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    done += read;
+                    progress?.Report(total > 0 ? done * 100 / total : done);
+                }
+
+                if (received >= 0 && done - existing != received)
+                    throw new IOException($"下载不完整：{done - existing}/{received} 字节（已保留，下次续传）");
             }
+        }
+        catch
+        {
+            // keep the .part: the next attempt resumes from here instead of starting over
+            throw;
         }
 
         if (File.Exists(dest)) File.Delete(dest);
@@ -61,10 +183,17 @@ public static class Http
         return new FileInfo(dest).Length;
     }
 
+    /// <summary>Drops a half-downloaded file so the next attempt starts clean (bad content).</summary>
+    public static void DiscardPartial(string dest)
+    {
+        try { if (File.Exists(dest + ".part")) File.Delete(dest + ".part"); } catch { }
+        try { if (File.Exists(dest)) File.Delete(dest); } catch { }
+    }
+
     public static string Sha256Of(string path)
     {
         using var stream = File.OpenRead(path);
-        using var sha = SHA256.Create();
+        using var sha = System.Security.Cryptography.SHA256.Create();
         return Convert.ToHexString(sha.ComputeHash(stream)).ToLowerInvariant();
     }
 
@@ -86,22 +215,5 @@ public static class Http
         private readonly Action<long> _report;
         public InlineProgress(Action<long> report) => _report = report;
         public void Report(long value) => _report(value);
-    }
-
-    /// <summary>Measures time-to-first-byte; returns TimeSpan.MaxValue on failure.</summary>
-    public static async Task<TimeSpan> LatencyAsync(string url, CancellationToken ct)
-    {
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Head, url);
-            var started = DateTime.UtcNow;
-            using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-                                             .ConfigureAwait(false);
-            return DateTime.UtcNow - started;
-        }
-        catch
-        {
-            return TimeSpan.MaxValue;
-        }
     }
 }

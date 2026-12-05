@@ -86,6 +86,43 @@ public sealed class LauncherConfig
     /// <summary>Prefixes tried in order when acceleration is used.</summary>
     public List<string> AccelPrefixes { get; set; } = new() { "https://gh-proxy.org/", "https://ghfast.top/" };
 
+    /// <summary>
+    /// Where the egress country is looked up. All are asked at once and the first usable answer
+    /// wins — a single source is enough. The list mixes one domestic endpoint (reachable exactly
+    /// when the overseas ones are not) with several overseas ones; when a source reports an IP
+    /// but no country, the embedded CN route table decides. This only orders candidates: a wrong
+    /// or missing answer costs a few seconds, never a launch.
+    /// </summary>
+    public List<string> GeoEndpoints { get; set; } = new()
+    {
+        "https://myip.ipip.net",
+        "https://www.cloudflare.com/cdn-cgi/trace",
+        "https://api.country.is/",
+        "https://ipinfo.io/country",
+        "https://ipwho.is/",
+        "https://api.ip.sb/geoip",
+    };
+
+    /// <summary>Per-source budget for the country lookup; sources run concurrently.</summary>
+    public int GeoTimeoutSeconds { get; set; } = 4;
+
+    /// <summary>
+    /// Bytes fetched per candidate when proving that a channel really delivers (a ranged GET of
+    /// the actual release asset). 64 KB is enough to expose a connection that is reset after the
+    /// handshake, and small enough to be free.
+    /// </summary>
+    public int ProbeBytes { get; set; } = 64 * 1024;
+
+    /// <summary>Budget for each capability probe. A candidate slower than this is not usable.</summary>
+    public int ProbeDeadlineSeconds { get; set; } = 6;
+
+    /// <summary>
+    /// How long a resolved route (and a probe result for a given asset) is reused. Deliberately
+    /// short: the previous 6-hour cache turned one unlucky measurement into a whole afternoon of
+    /// failed launches. Any download failure wipes it immediately anyway.
+    /// </summary>
+    public int RouteCacheMinutes { get; set; } = 30;
+
     /// <summary>ASP.NET Core runtime used by the server (framework-dependent publish).</summary>
     public string RuntimeVersion { get; set; } = "9.0.11";
 

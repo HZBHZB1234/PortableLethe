@@ -17,6 +17,7 @@ public static class Fatal
     private const uint MB_SETFOREGROUND = 0x00010000;
 
     /// <summary>Logs, shows a top-most message box, then ends the process.</summary>
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     public static void Stop(string title, string message, int exitCode = 3)
     {
         Log.Error(message);
