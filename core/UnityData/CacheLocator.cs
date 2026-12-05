@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace PortableLethe.UnityData;
 
@@ -19,6 +18,20 @@ namespace PortableLethe.UnityData;
 internal static class CacheLocator
 {
     public const string CacheEnvironmentVariable = "LIMBUS_UNITY_CACHE";
+
+    /// <summary>
+    /// Directory walk used by every cache listing: inaccessible entries are skipped, and the walk
+    /// descends two levels (outer cache name, inner hex dir) so a stale/renamed sibling is found.
+    /// AttributesToSkip is cleared to match the previous non-recursive overload (it also returned
+    /// hidden/system entries).
+    /// </summary>
+    private static readonly EnumerationOptions DirectoryWalk = new()
+    {
+        IgnoreInaccessible = true,
+        RecurseSubdirectories = true,
+        MaxRecursionDepth = 2,
+        AttributesToSkip = 0,
+    };
 
     public static string? GetLocalLowDirectory()
     {
@@ -42,13 +55,34 @@ internal static class CacheLocator
         return roots.Where(r => !string.IsNullOrEmpty(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    /// <summary>Trailing 32-hex token of a bundle file name (the cache inner directory name).</summary>
+    /// <summary>
+    /// Trailing 32-hex token of a bundle file name (the cache inner directory name): the last
+    /// non-overlapping 32-hex run of the string, which is what the previous regex scan returned.
+    /// </summary>
     public static string? ExtractBundleNameSuffix(string bundleKey)
     {
-        string? last = null;
-        foreach (Match match in Regex.Matches(bundleKey, "[0-9a-fA-F]{32}"))
-            last = match.Value;
-        return last?.ToLowerInvariant();
+        if (string.IsNullOrEmpty(bundleKey)) return null;
+
+        int end = bundleKey.Length;
+        while (end > 0)
+        {
+            int runEnd = end;
+            while (runEnd > 0 && !Uri.IsHexDigit(bundleKey[runEnd - 1])) runEnd--;
+            if (runEnd == 0) return null;
+
+            int runStart = runEnd;
+            while (runStart > 0 && Uri.IsHexDigit(bundleKey[runStart - 1])) runStart--;
+
+            // A run of n hex chars yields floor(n / 32) non-overlapping 32-hex matches, packed from
+            // the start of the run; the last one is the last match of the whole string.
+            int matches = (runEnd - runStart) / 32;
+            if (matches > 0)
+                return bundleKey.Substring(runStart + (matches - 1) * 32, 32).ToLowerInvariant();
+
+            end = runStart;
+        }
+
+        return null;
     }
 
     public static List<string> EnumerateCandidates(string? localLow, BundleLocationInfo bundle, Action<string> log)
@@ -122,7 +156,10 @@ internal static class CacheLocator
     {
         try
         {
-            return Directory.EnumerateDirectories(path).OrderBy(p => p, StringComparer.Ordinal);
+            // IgnoreInaccessible replaces the old "try { } catch { empty }" around the enumerator:
+            // denied subdirectories are skipped individually instead of dropping the whole listing.
+            return Directory.EnumerateDirectories(path, "*", DirectoryWalk)
+                            .OrderBy(p => p, StringComparer.Ordinal);
         }
         catch (IOException)
         {
