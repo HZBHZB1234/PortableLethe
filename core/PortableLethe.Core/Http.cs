@@ -119,6 +119,9 @@ public static class Http
     /// Downloads <paramref name="url"/> to <paramref name="dest"/>, resuming a previous
     /// <c>.part</c> when the server honours the range. A truncated transfer therefore costs the
     /// remaining bytes instead of the whole package (the old code restarted at zero every time).
+    ///
+    /// Three server behaviours are handled: 206 (resumed), 200 to a ranged request (ignored the
+    /// header, so the body starts at zero), and 416 (cannot satisfy the offset — restart clean).
     /// </summary>
     public static async Task<long> DownloadAsync(string url, string dest, CancellationToken ct,
                                                  IProgress<long>? progress = null)
@@ -126,34 +129,40 @@ public static class Http
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
         var part = dest + ".part";
 
-        long existing = 0;
-        if (File.Exists(part))
+        for (var attempt = 0; ; attempt++)
         {
-            existing = new FileInfo(part).Length;
+            long existing = attempt == 0 && File.Exists(part) ? new FileInfo(part).Length : 0;
             if (existing > 0) Log.Info($"  续传：已有 {existing / 1024} KB");
-        }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        if (existing > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (existing > 0)
+                request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(existing, null);
 
-        using var response = await Client
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
-            .ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+            using var response = await Client
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
 
-        // a server that ignores Range answers 200 with the whole body: restart from zero
-        if (existing > 0 && response.StatusCode != HttpStatusCode.PartialContent)
-        {
-            Log.Info("  服务器不支持续传，重新开始");
-            existing = 0;
-            try { File.Delete(part); } catch { }
-        }
+            if (existing > 0 && response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+            {
+                Log.Info("  服务器拒绝续传范围（416），重新开始");
+                try { File.Delete(part); } catch { }
+                if (attempt >= 1) response.EnsureSuccessStatusCode();
+                continue;
+            }
 
-        var received = response.Content.Headers.ContentLength ?? -1;
-        var total = received >= 0 ? received + existing : -1;
+            response.EnsureSuccessStatusCode();
 
-        try
-        {
+            // a server that ignores Range answers 200 with the whole body: restart from zero
+            if (existing > 0 && response.StatusCode != HttpStatusCode.PartialContent)
+            {
+                Log.Info("  服务器不支持续传，重新开始");
+                existing = 0;
+                try { File.Delete(part); } catch { }
+            }
+
+            var received = response.Content.Headers.ContentLength ?? -1;
+            var total = received >= 0 ? received + existing : -1;
+
             await using (var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
             await using (var target = new FileStream(part, existing > 0 ? FileMode.Append : FileMode.Create,
                                                      FileAccess.Write, FileShare.None, 1 << 16, true))
@@ -168,19 +177,15 @@ public static class Http
                     progress?.Report(total > 0 ? done * 100 / total : done);
                 }
 
+                // keep the .part on a short transfer: the next attempt resumes from there
                 if (received >= 0 && done - existing != received)
                     throw new IOException($"下载不完整：{done - existing}/{received} 字节（已保留，下次续传）");
             }
-        }
-        catch
-        {
-            // keep the .part: the next attempt resumes from here instead of starting over
-            throw;
-        }
 
-        if (File.Exists(dest)) File.Delete(dest);
-        File.Move(part, dest);
-        return new FileInfo(dest).Length;
+            if (File.Exists(dest)) File.Delete(dest);
+            File.Move(part, dest);
+            return new FileInfo(dest).Length;
+        }
     }
 
     /// <summary>Drops a half-downloaded file so the next attempt starts clean (bad content).</summary>
