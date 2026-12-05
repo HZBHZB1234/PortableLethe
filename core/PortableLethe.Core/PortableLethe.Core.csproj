@@ -16,4 +16,10 @@
     <EmbeddedResource Include="Data\chnroute-cn.txt" LogicalName="PortableLethe.Core.Data.chnroute-cn.txt" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The offline checks exercise the parts that cannot be covered over the network
+         (the Discord channel's URI mapping and lane arithmetic). -->
+    <InternalsVisibleTo Include="PortableLethe.Core.Tests" />
+  </ItemGroup>
+
 </Project>
