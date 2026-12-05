@@ -8,6 +8,7 @@
 | UnityDoorstop | 上游 master（fork） | LGPL-2.1 | **已修改**：启动页、设置页、`il2cpp_init` 闸门、残留服务端清理 | https://github.com/HZBHZB1234/UnityDoorstop |
 | Il2CppInterop | 1.5.3（fork） | LGPL-3.0 | **已修改**：Unity 6 `Class::GetFieldDefaultValue` 签名、`Il2CppExportResolver`（惰性句柄 + 缺失导出占位） | https://github.com/HZBHZB1234/Il2CppInterop （分支 `limbusprivate-unity6`） |
 | .NET (CoreCLR / ASP.NET Core runtime) | 6.0.7（随包） / 9.0.11（运行时下载） | MIT | 未修改 | https://github.com/dotnet/runtime |
+| yyjson | 0.13.0（单文件，静态编入 `winhttp.dll`） | MIT | 未修改（以 `-DYYJSON_DISABLE_FILE/-DYYJSON_DISABLE_INCR_READER/-DYYJSON_DISABLE_UTILS` 编译） | https://github.com/ibireme/yyjson |
 | Unity base libraries (`unity-libs/*.zip`) | 6000.3.12 | 随 BepInEx 分发惯例 | 未修改 | https://unity.bepinex.dev/libraries/ |
 | OpenLethe（服务端） | fork 自上游 | **上游未声明许可证** ⚠️ | **已修改**：见下 | https://github.com/HZBHZB1234/OpenLethe |
 

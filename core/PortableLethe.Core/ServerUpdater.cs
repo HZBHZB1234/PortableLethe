@@ -39,6 +39,19 @@ public static class ServerUpdater
         var installedEntry = installedDir is null ? null : Path.Combine(installedDir, state!.Entry);
         var haveInstalled = installedEntry is not null && File.Exists(installedEntry);
 
+        if (!cfg.ServerAutoUpdate)
+        {
+            if (haveInstalled)
+            {
+                Log.Info($"服务端自动更新已关闭（ServerUpdateMode=off），沿用已安装版本 {state!.Version}");
+                return (installedDir!, state!.Entry);
+            }
+
+            Log.Error("服务端自动更新已关闭（ServerUpdateMode=off），且本机没有已安装的服务端；" +
+                      $"请把它放到 {Paths.ServerDir}\\<版本>\\ 或把 ServerUpdateMode 改回 on");
+            return null;
+        }
+
         // Always ask for the manifest, synchronously: an update has to apply to THIS launch, so a
         // stale package can never be the one that gets started. The request has its own short
         // timeout, so a slow or offline network costs seconds at worst.
@@ -74,15 +87,27 @@ public static class ServerUpdater
             return null;
         }
 
-        if (haveInstalled && state!.Version == manifest.Version)
-        {
-            Log.Info($"服务端已是最新: {manifest.Version}");
-            CleanupOldVersions(manifest.Version);
-            return (installedDir!, state.Entry);
-        }
-
         if (haveInstalled)
-            Log.Info($"发现服务端新版本 {manifest.Version}（当前 {state!.Version}），现在更新");
+        {
+            var cmp = CompareVersions(manifest.Version, state!.Version);
+            if (cmp == 0)
+            {
+                Log.Info($"服务端已是最新: {state.Version}");
+                CleanupOldVersions(state.Version);
+                return (installedDir!, state.Entry);
+            }
+
+            if (cmp < 0)
+            {
+                /* The manifest is not newer. Updating would be a downgrade (this is how 0.1.3
+                 * became 0.1.2 when releases/latest still pointed at the previous release). */
+                Log.Info($"清单版本 {manifest.Version} 低于本机 {state.Version}，跳过（自动更新只升不降）");
+                CleanupOldVersions(state.Version);
+                return (installedDir!, state.Entry);
+            }
+
+            Log.Info($"发现服务端新版本 {manifest.Version}（当前 {state.Version}），现在更新");
+        }
 
         var dir = Path.Combine(Paths.ServerDir, manifest.Version);
         var entry = Path.Combine(dir, manifest.Entry);
@@ -123,8 +148,22 @@ public static class ServerUpdater
         }
     }
 
-    private static ServerManifest? FetchManifest(LauncherConfig cfg, Route route, CancellationToken ct)
+    /// <summary>
+    /// Compares two release versions the way the updater must: positive when <paramref
+    /// name="candidate"/> is newer than <paramref name="installed"/>. Unparsable versions
+    /// answer 0 ("not newer") so a typo in a manifest can never replace a working install.
+    /// </summary>
+    public static int CompareVersions(string candidate, string installed)
     {
+        if (Version.TryParse((candidate ?? "").Trim(), out var c)
+            && Version.TryParse((installed ?? "").Trim(), out var i))
+            return c.CompareTo(i);
+
+        Log.Warn($"服务端版本号无法比较（清单 \"{candidate}\" / 本机 \"{installed}\"），按「不更新」处理");
+        return 0;
+    }
+
+    private static ServerManifest? FetchManifest(LauncherConfig cfg, Route route, CancellationToken ct) {
         var url = route.Wrap(cfg.ServerManifestUrl);
         Log.Info($"读取服务端清单: {url}");
         var json = Http.GetStringAsync(url, ct).GetAwaiter().GetResult();

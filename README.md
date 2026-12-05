@@ -58,6 +58,10 @@ powershell -File packaging\build-pack.ps1 -Version 0.1.6
 powershell -File packaging\build-server.ps1 -Version 0.1.3
 ```
 
+> `launcher.json` 的读写由 doorstop 内置的 yyjson（MIT，静态编入 `winhttp.dll`，见
+> `doorstop/src/windows/vendor/yyjson`）负责：整份文件解析后按键赋值再整体序列化，
+> 未知键（含 `ModPolicy.*`）与顺序都会保留，不会再出现「追加键漏逗号」那类坏文件。
+
 ## 配置
 
 `PortableLethe/launcher.json`（首次运行自动生成；启动页「设置」可改其中常用项）：
@@ -66,6 +70,7 @@ powershell -File packaging\build-server.ps1 -Version 0.1.3
 |---|---|
 | `ServerPort` | 本地服务端端口（默认 5180，仅绑定 127.0.0.1） |
 | `ServerManifestUrl` | 服务端清单（我们的 OpenLethe Release） |
+| `ServerUpdateMode` | `on`（默认）/`off`：是否从清单更新服务端。`on` 也**只升不降**（清单版本不高于本机就不动）；`off` 完全不联网，只用已装版本 |
 | `ModsBaseUrl` / `Mods` | 从 Lethe 云同步的少量常用模组 |
 | `AccelMode` / `AccelPrefixes` | `auto`（按出口 IP/延迟选）/`proxy`/`direct` |
 | `RuntimeVersion` / `RuntimeUrls` | 服务端用的 ASP.NET Core 运行时来源 |

@@ -28,6 +28,18 @@ public sealed class LauncherConfig
     public string ServerManifestUrl { get; set; } =
         "https://github.com/HZBHZB1234/OpenLethe/releases/latest/download/server-manifest.json";
 
+    /// <summary>
+    /// "on" (default) or "off": whether the server package is updated from the manifest.
+    /// "on" only ever moves forward — a manifest version that is not strictly newer is
+    /// skipped, so a stale release can never replace a newer installed build.
+    /// </summary>
+    public string ServerUpdateMode { get; set; } = "on";
+
+    /// <summary>Anything but "off" means the updater may run.</summary>
+    [JsonIgnore]
+    public bool ServerAutoUpdate =>
+        !string.Equals((ServerUpdateMode ?? "").Trim(), "off", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Base URL for the few common mods pulled from the Lethe cloud.</summary>
     public string ModsBaseUrl { get; set; } = "https://api.lethelc.site/";
 
@@ -186,25 +198,74 @@ public sealed class LauncherConfig
 
     public static LauncherConfig Load()
     {
+        if (!File.Exists(Paths.ConfigPath))
+        {
+            var created = new LauncherConfig { LoadedFrom = Paths.ConfigPath };
+            created.Save();
+            return created;
+        }
+
         try
         {
-            if (File.Exists(Paths.ConfigPath))
-            {
-                var cfg = JsonSerializer.Deserialize<LauncherConfig>(
-                              File.ReadAllText(Paths.ConfigPath), JsonOptions) ?? new LauncherConfig();
-                cfg.LoadedFrom = Paths.ConfigPath;
-                cfg.NormalizePolicies();
-                return cfg;
-            }
+            var cfg = JsonSerializer.Deserialize<LauncherConfig>(
+                          File.ReadAllText(Paths.ConfigPath), JsonOptions)
+                      ?? throw new JsonException("反序列化结果为空");
+            cfg.LoadedFrom = Paths.ConfigPath;
+            cfg.NormalizePolicies();
+            return cfg;
         }
         catch (Exception ex)
         {
-            Log.Warn($"launcher.json 解析失败，使用默认配置: {ex.Message}");
+            /* A file that cannot be parsed must never cost the user their settings, so it is
+             * backed up and left alone: this run continues on in-memory defaults and nothing is
+             * written back. (The native settings dialog used to write JSON without the comma
+             * before an appended key, which is exactly how a good file turned into this.) */
+            var backup = BackupBrokenConfig();
+            Log.Warn($"launcher.json 解析失败，本次使用默认配置（原文件未改动）: {ex.Message}");
+            if (ex is JsonException json) Log.Warn(DescribeBadLine(json));
+            if (backup is not null) Log.Warn($"原文件已备份为 {backup}");
+            return new LauncherConfig();
         }
+    }
 
-        var fresh = new LauncherConfig { LoadedFrom = Paths.ConfigPath };
-        fresh.Save();
-        return fresh;
+    /// <summary>Copies the unparsable file next to itself; returns the backup path.</summary>
+    private static string? BackupBrokenConfig()
+    {
+        try
+        {
+            var backup = Paths.ConfigPath + ".bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            File.Copy(Paths.ConfigPath, backup, overwrite: true);
+            return backup;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"备份 launcher.json 失败: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Points at the offending line and shows its text with a caret.</summary>
+    private static string DescribeBadLine(JsonException ex)
+    {
+        try
+        {
+            var lines = File.ReadAllLines(Paths.ConfigPath);
+            var index = (int)(ex.LineNumber ?? 0); /* 0-based */
+            if (index < 0 || index >= lines.Length) return "（出错行超出文件范围）";
+
+            var text = lines[index];
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"第 {index + 1} 行: {text}");
+
+            var column = (int)(ex.BytePositionInLine ?? 0);
+            if (column >= 0 && column <= text.Length)
+                sb.Append("\n").Append(new string(' ', column)).Append('^');
+            return sb.ToString();
+        }
+        catch
+        {
+            return "（无法读取出错行）";
+        }
     }
 
     public void Save()
