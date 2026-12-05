@@ -98,12 +98,13 @@ public sealed class LauncherConfig
     public string AssetCdnHeader { get; set; } = "this_is_header_value";
 
     /// <summary>
-    /// What the local server answers for the Addressables catalog:
-    /// "bundled" (default) replays the copy the Steam install carries, which makes the client
-    /// consider itself up to date; "cdn" hands out the CDN's newest catalog so the client offers
-    /// the content update. "cdn" needs the network and is ignored in AssetFetchMode=local.
+    /// What the local server answers for the Addressables catalog: "cdn" (default) replays the
+    /// CDN's copy - the same bytes vanilla receives, so the client's content check matches the
+    /// bundle cache it was filled from; "bundled" replays the copy the Steam install carries,
+    /// which is the offline answer (a failed CDN fetch falls back to it anyway). Ignored in
+    /// AssetFetchMode=local, which always replays the bundled copy.
     /// </summary>
-    public string AssetCatalogSource { get; set; } = "bundled";
+    public string AssetCatalogSource { get; set; } = "cdn";
 
     /// <summary>
     /// Whether the redirect plugin routes bundle requests to the local server at all. True keeps
