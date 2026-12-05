@@ -26,6 +26,10 @@ public static class Boot
         catch (OperationCanceledException)
         {
             Log.Error("启动前流程超时");
+            Fatal.Stop("PortableLethe 启动超时",
+                "启动前流程在 15 分钟内没有完成。\n\n" +
+                "国内网络常见原因：GitHub 直连被重置 —— 打开右上「设置」把「加速模式」改成「强制加速」再试。\n" +
+                "详细原因见日志：\n  " + Path.Combine(Paths.LogsDir, "boot.log"));
         }
         catch (Exception ex)
         {
@@ -37,15 +41,25 @@ public static class Boot
 
     private static async Task RunAsync(LauncherConfig cfg, CancellationToken ct)
     {
-        var route = await Router.ResolveAsync(cfg, ct).ConfigureAwait(false);
-        Log.Info($"下载通道: {route.Label}");
+        var plan = await Router.ResolveAsync(cfg, ct).ConfigureAwait(false);
+        Log.Info($"下载通道: {plan.Label}");
+        if (plan.Reason.Length > 0) Log.Info($"选路依据: {plan.Reason}");
 
-        var runtimeDir = RuntimeInstaller.Ensure(cfg, route, ct);
+        var runtimeDir = RuntimeInstaller.Ensure(cfg, ct);
 
-        var server = ServerUpdater.Ensure(cfg, route, ct);
+        var server = ServerUpdater.Ensure(cfg, plan, ct);
         if (server is null)
         {
-            Log.Error("服务端不可用，跳过启动；模组仍会同步");
+            /* Refusing here is deliberate. The old code logged one line and carried on, which
+             * wrote Lethe.cfg pointing at a local port nothing was listening on: the player got
+             * into the game and could never log in — the least diagnosable of all outcomes. */
+            Fatal.Stop("PortableLethe 无法启动私服",
+                "服务端没有就绪：本机没有可用版本，而且所有下载通道都没能取到服务端包。\n\n" +
+                "怎么办：\n" +
+                "1) 打开右上「设置」，把「加速模式」改成「强制加速」，再启动一次；\n" +
+                $"2) 或者手动把服务端包解压到：\n   {Paths.ServerDir}\\<版本>\\\n" +
+                "3) 详细原因（每个通道卡在哪一步）见日志：\n" +
+                $"   {Path.Combine(Paths.LogsDir, "boot.log")}");
         }
 
         // one line that makes the per-mod policy visible in the log before anything is fetched
@@ -89,9 +103,13 @@ public static class Boot
         var port = ServerRunner.EnsureRunning(s.dir, s.entry, cfg, runtimeDir, ct);
         if (port is null)
         {
-            LetheConfig.Ensure(cfg.ServerPort, haveToken: false);
-            Log.Error("服务端未能就绪，游戏可以启动但无法登录私服");
-            return;
+            Log.Error("服务端未能就绪");
+            Fatal.Stop("PortableLethe 无法启动私服",
+                "服务端进程没有在限定时间内就绪（/health 没有应答）。\n\n" +
+                $"1) 打开日志确认原因：\n   {Path.Combine(Paths.LogsDir, "server.log")}\n" +
+                $"2) 端口 {cfg.ServerPort} 可能被其它程序占用，可在「设置」里换一个\n" +
+                "3) 也可能是 .NET 运行时没装好，删掉下面的目录后重试：\n" +
+                $"   {Paths.RuntimeDir}");
         }
 
         // a token in LETHE_TOKEN is what keeps Lethe from opening a browser window

@@ -11,7 +11,7 @@ public static class RuntimeInstaller
 {
     private static string MarkerFile => Path.Combine(Paths.RuntimeDir, ".limbus-runtime");
 
-    public static string? Ensure(LauncherConfig cfg, Route route, CancellationToken ct)
+    public static string? Ensure(LauncherConfig cfg, CancellationToken ct)
     {
         if (IsInstalled(cfg.RuntimeVersion))
         {
