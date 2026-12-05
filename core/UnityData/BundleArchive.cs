@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace LimbusPrivate.UnityData;
+namespace PortableLethe.UnityData;
 
 /// <summary>One directory node of a UnityFS bundle (path + range inside the decompressed data area).</summary>
 internal sealed class BundleNode

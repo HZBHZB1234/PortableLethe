@@ -1,4 +1,4 @@
-namespace LimbusPrivate.UnityData;
+namespace PortableLethe.UnityData;
 
 /// <summary>Result of a TextAsset extraction run.</summary>
 public sealed class ExtractResult

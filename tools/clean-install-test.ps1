@@ -18,11 +18,11 @@ $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $StashDir) { $StashDir = Join-Path $here "..\_gamestate" }
 if (-not $PackZip) {
-    $PackZip = Get-ChildItem (Join-Path $here "..\packaging\out") -Filter "LimbusPrivate-*-win-x64.zip" |
+    $PackZip = Get-ChildItem (Join-Path $here "..\packaging\out") -Filter "PortableLethe-*-win-x64.zip" |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
 }
 
-$frameworkItems = @("winhttp.dll", "doorstop_config.ini", "dotnet", "BepInEx", "LimbusPrivate")
+$frameworkItems = @("winhttp.dll", "doorstop_config.ini", "dotnet", "BepInEx", "PortableLethe")
 
 if ($Restore) {
     if (-not (Test-Path $StashDir)) { throw "no stash at $StashDir" }

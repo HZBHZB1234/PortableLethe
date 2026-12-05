@@ -1,4 +1,4 @@
-namespace LimbusPrivate.UnityData;
+namespace PortableLethe.UnityData;
 
 /// <summary>
 /// Minimal LZ4 *block* decoder (raw block format, no frame header), which is what Unity uses

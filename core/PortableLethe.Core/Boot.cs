@@ -1,4 +1,4 @@
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Entry point of the pre-launch pipeline. Called from the BepInEx preloader
@@ -12,7 +12,7 @@ public static class Boot
         Paths.Initialize();
         Log.Initialize(Path.Combine(Paths.LogsDir, "boot.log"));
 
-        Log.Info("========== LimbusPrivate 启动前流程 ==========");
+        Log.Info("========== PortableLethe 启动前流程 ==========");
         Log.Info($"游戏目录: {Paths.GameDir}");
 
         var cfg = LauncherConfig.Load();
@@ -62,7 +62,7 @@ public static class Boot
             var missing = string.Join(", ", mods.Missing);
             var tried = cfg.ModsBaseUrl.TrimEnd('/');
             Fatal.Stop(
-                "LimbusPrivate 无法启动私服",
+                "PortableLethe 无法启动私服",
                 $"缺少必需模组：{missing}\n\n" +
                 $"尝试过的地址：{tried}\n" +
                 $"也可以手动把它们放到：\n{Paths.PluginsDir}\n\n" +

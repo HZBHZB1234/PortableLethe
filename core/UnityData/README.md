@@ -1,11 +1,11 @@
-# LimbusPrivate.UnityData
+# PortableLethe.UnityData
 
 Managed C# extractor for the **TextAsset JSON static data tables** of Limbus Company, read straight
 out of the game's Unity Addressables bundle cache. No Python, no Unity assemblies, no native
 binaries — only `System.*` (BCL) with net6.0.
 
 ```csharp
-using LimbusPrivate.UnityData;
+using PortableLethe.UnityData;
 
 ExtractResult? result = StaticDataExtractor.ExtractFromCache(
     @"C:\Program Files (x86)\Steam\steamapps\common\Limbus Company",
@@ -29,7 +29,7 @@ logged and do not abort the run.
 ## Build / test
 
 ```powershell
-dotnet build -c Release core\UnityData\LimbusPrivate.UnityData.csproj
+dotnet build -c Release core\UnityData\PortableLethe.UnityData.csproj
 
 # acceptance run: two extracts + determinism check + optional UnityPy oracle comparison
 dotnet run -c Release --project core\UnityData.Tests -- --oracle <unitypy-oracle-dir>

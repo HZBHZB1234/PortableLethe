@@ -1,7 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>Shared HTTP helpers: one client, resumable-ish downloads, hashing.</summary>
 public static class Http
@@ -19,7 +19,7 @@ public static class Http
             AllowAutoRedirect = followRedirects,
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(30) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("LimbusPrivate/0.1 (+https://github.com/HZBHZB1234)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("PortableLethe/0.1 (+https://github.com/HZBHZB1234)");
         return client;
     }
 

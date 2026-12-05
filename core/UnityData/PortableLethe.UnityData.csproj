@@ -5,9 +5,11 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>LimbusPrivate.Core</AssemblyName>
-    <RootNamespace>LimbusPrivate.Core</RootNamespace>
+    <AssemblyName>PortableLethe.UnityData</AssemblyName>
+    <RootNamespace>PortableLethe.UnityData</RootNamespace>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
   </PropertyGroup>
 
 </Project>

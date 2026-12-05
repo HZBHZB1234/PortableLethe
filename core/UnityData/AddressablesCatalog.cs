@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace LimbusPrivate.UnityData;
+namespace PortableLethe.UnityData;
 
 /// <summary>Resolved Addressables bundle information (the fields we need from a catalog location).</summary>
 internal sealed class BundleLocationInfo

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>Which prefix to put in front of GitHub URLs ("" = direct).</summary>
 public sealed class Route

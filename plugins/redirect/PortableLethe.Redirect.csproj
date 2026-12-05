@@ -2,8 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>net6.0</TargetFramework>
-    <AssemblyName>LimbusPrivate.Redirect</AssemblyName>
-    <RootNamespace>LimbusPrivate.Redirect</RootNamespace>
+    <AssemblyName>PortableLethe.Redirect</AssemblyName>
+    <RootNamespace>PortableLethe.Redirect</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

@@ -1,10 +1,10 @@
-# Assemble the LimbusPrivate release pack (BepInEx-style layout).
+# Assemble the PortableLethe release pack (BepInEx-style layout).
 #
 #   powershell -File packaging\build-pack.ps1 [-GameDir <path>] [-OutDir <path>] [-Version 0.1.0]
 #
 # The pack contains ONLY the framework layer:
 #   winhttp.dll (our doorstop), doorstop_config.ini, dotnet/, BepInEx/{core,config,patchers,unity-libs},
-#   LimbusPrivate/launcher.json
+#   PortableLethe/launcher.json
 #
 # Deliberately excluded (fetched/generated at runtime):
 #   server packages, mods (BepInEx/plugins), static data, .NET runtime for the server,
@@ -41,11 +41,11 @@ function Copy-Tree($from, $to, [string[]]$excludeNames = @()) {
 Write-Host "pack $Version from $GameDir"
 
 if (-not (Test-Path $DoorstopDll)) { throw "doorstop build not found: $DoorstopDll (run doorstop\build_mingw.bat)" }
-$coreDll = Join-Path $PatcherDir "LimbusPrivate.Core\bin\Release\net6.0\LimbusPrivate.Core.dll"
-$patcherDll = Join-Path $PatcherDir "LimbusPrivate.Patcher\bin\Release\net6.0\LimbusPrivate.Patcher.dll"
-if (-not (Test-Path $coreDll)) { throw "core not built: $coreDll (dotnet build core\LimbusPrivate.Patcher -c Release)" }
+$coreDll = Join-Path $PatcherDir "PortableLethe.Core\bin\Release\net6.0\PortableLethe.Core.dll"
+$patcherDll = Join-Path $PatcherDir "PortableLethe.Patcher\bin\Release\net6.0\PortableLethe.Patcher.dll"
+if (-not (Test-Path $coreDll)) { throw "core not built: $coreDll (dotnet build core\PortableLethe.Patcher -c Release)" }
 if (-not (Test-Path $patcherDll)) { throw "patcher not built: $patcherDll" }
-$redirectDll = Join-Path $here "..\plugins\redirect\bin\Release\net6.0\LimbusPrivate.Redirect.dll"
+$redirectDll = Join-Path $here "..\plugins\redirect\bin\Release\net6.0\PortableLethe.Redirect.dll"
 if (-not (Test-Path $redirectDll)) {
     throw "redirect plugin not built: $redirectDll (dotnet build plugins\redirect -c Release; needs BepInEx\interop from a first game run)"
 }
@@ -69,21 +69,21 @@ New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\plugins")
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\patchers") | Out-Null
 
 # 3b. our in-process URL redirect plugin: points the game's API traffic at the single local port
-Copy-Item $redirectDll (Join-Path $staging "BepInEx\plugins\LimbusPrivate.Redirect.dll") -Force
+Copy-Item $redirectDll (Join-Path $staging "BepInEx\plugins\PortableLethe.Redirect.dll") -Force
 
 # 4. our managed core, loaded by the preloader before plugins
-Copy-Item $coreDll (Join-Path $staging "BepInEx\patchers\LimbusPrivate.Core.dll") -Force
-Copy-Item $patcherDll (Join-Path $staging "BepInEx\patchers\LimbusPrivate.Patcher.dll") -Force
+Copy-Item $coreDll (Join-Path $staging "BepInEx\patchers\PortableLethe.Core.dll") -Force
+Copy-Item $patcherDll (Join-Path $staging "BepInEx\patchers\PortableLethe.Patcher.dll") -Force
 
 # 4. CoreCLR that BepInEx hosts (required, not a "resource")
 Copy-Tree (Join-Path $GameDir "dotnet") (Join-Path $staging "dotnet")
 
 # 5. framework settings (launcher.json is created on first run if absent)
-New-Item -ItemType Directory -Force -Path (Join-Path $staging "LimbusPrivate") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe") | Out-Null
 
 # 6. doorstop config: inject BepInEx's IL2CPP entrypoint through our CoreCLR
 $doorstopIni = @"
-# Managed by LimbusPrivate. Do not edit by hand; use the start page settings.
+# Managed by PortableLethe. Do not edit by hand; use the start page settings.
 [General]
 enabled = true
 target_assembly = BepInEx\core\BepInEx.Unity.IL2CPP.dll
@@ -115,14 +115,14 @@ $files = Get-ChildItem $staging -Recurse -File | ForEach-Object {
     }
 }
 $manifest = [pscustomobject]@{
-    name = "LimbusPrivate"
+    name = "PortableLethe"
     version = $Version
     builtAt = (Get-Date).ToUniversalTime().ToString("o")
     files = $files
 }
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $staging "framework-manifest.json") -Encoding UTF8
 
-$zip = Join-Path $OutDir ("LimbusPrivate-{0}-win-x64.zip" -f $Version)
+$zip = Join-Path $OutDir ("PortableLethe-{0}-win-x64.zip" -f $Version)
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip -CompressionLevel Optimal
 

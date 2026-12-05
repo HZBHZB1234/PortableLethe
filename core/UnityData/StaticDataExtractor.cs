@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace LimbusPrivate.UnityData;
+namespace PortableLethe.UnityData;
 
 /// <summary>
 /// Extracts the TextAsset JSON payloads (static data tables) of Limbus Company from the Unity

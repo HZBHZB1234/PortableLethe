@@ -1,10 +1,10 @@
 using System.Text;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Minimal logger that writes both to the BepInEx console (via <see cref="Sink"/>)
-/// and to LimbusPrivate/logs/boot.log. The console sink is wired up by the patcher.
+/// and to PortableLethe/logs/boot.log. The console sink is wired up by the patcher.
 /// </summary>
 public static class Log
 {
@@ -19,7 +19,7 @@ public static class Log
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(logFile)!);
-            File.AppendAllText(logFile, $"\r\n===== {DateTime.Now:u} LimbusPrivate core =====\r\n", Encoding.UTF8);
+            File.AppendAllText(logFile, $"\r\n===== {DateTime.Now:u} PortableLethe core =====\r\n", Encoding.UTF8);
         }
         catch { /* logging must never throw */ }
     }

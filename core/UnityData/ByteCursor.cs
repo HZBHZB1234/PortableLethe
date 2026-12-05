@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace LimbusPrivate.UnityData;
+namespace PortableLethe.UnityData;
 
 /// <summary>
 /// Little-endian oriented cursor over a byte array. Big-endian helpers are provided for the

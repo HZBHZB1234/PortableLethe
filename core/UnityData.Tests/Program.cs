@@ -1,12 +1,12 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
-using LimbusPrivate.UnityData;
+using PortableLethe.UnityData;
 
-namespace LimbusPrivate.UnityData.Tests;
+namespace PortableLethe.UnityData.Tests;
 
 /// <summary>
-/// Acceptance harness for LimbusPrivate.UnityData.
+/// Acceptance harness for PortableLethe.UnityData.
 ///
 ///   dotnet run -c Release --project core\UnityData.Tests -- --oracle &lt;unitypy dir&gt;
 ///

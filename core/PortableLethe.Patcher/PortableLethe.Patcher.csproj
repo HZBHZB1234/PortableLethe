@@ -5,8 +5,8 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>LimbusPrivate.Patcher</AssemblyName>
-    <RootNamespace>LimbusPrivate.Patcher</RootNamespace>
+    <AssemblyName>PortableLethe.Patcher</AssemblyName>
+    <RootNamespace>PortableLethe.Patcher</RootNamespace>
     <!-- dev default: point at the local install; override with
          dotnet build -p:BepInExCoreDir=<path> or LIMBUS_GAME_DIR env var -->
     <LimbusGameDir Condition="'$(LimbusGameDir)'=='' and '$(LIMBUS_GAME_DIR)'!=''">$(LIMBUS_GAME_DIR)</LimbusGameDir>
@@ -15,7 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\LimbusPrivate.Core\LimbusPrivate.Core.csproj" />
+    <ProjectReference Include="..\PortableLethe.Core\PortableLethe.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

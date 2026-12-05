@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Stops the launch with something the player can actually read. Used when a requirement that

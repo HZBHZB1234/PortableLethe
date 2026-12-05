@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>What the mod sync produced, so the caller can decide whether to launch at all.</summary>
 public sealed class ModSyncResult

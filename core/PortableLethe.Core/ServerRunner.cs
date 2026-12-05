@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Starts (and reuses) the local OpenLethe server and waits until /health answers.
-/// The server is framework-dependent: DOTNET_ROOT points at LimbusPrivate/runtime.
+/// The server is framework-dependent: DOTNET_ROOT points at PortableLethe/runtime.
 /// </summary>
 public static class ServerRunner
 {
@@ -234,7 +234,7 @@ public static class ServerRunner
         psi.Environment["ASPNETCORE_URLS"] = BaseUrl(port.Value);
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         psi.Environment["STATIC_DATA_DIR"] = Paths.StaticDir;
-        psi.Environment["LIMBUSPRIVATE_ROOT"] = Paths.Root;
+        psi.Environment["PORTABLELETHE_ROOT"] = Paths.Root;
         psi.Environment["MOD_FILES_DIR"] = Paths.PluginsDir;
         // The account database must outlive the server package. The server's default puts it
         // under its own (versioned) directory, so every package update used to start from an

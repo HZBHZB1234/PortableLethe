@@ -4,7 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Fallback channel for the Lethe cloud's mod files.
@@ -259,7 +259,7 @@ public static class DiscordCdn
         var request = new StringBuilder()
             .Append("GET ").Append(uri.PathAndQuery).Append(" HTTP/1.1\r\n")
             .Append("Host: ").Append(uri.Host).Append("\r\n")
-            .Append("User-Agent: LimbusPrivate/0.1\r\n")
+            .Append("User-Agent: PortableLethe/0.1\r\n")
             .Append("Accept: */*\r\n")
             .Append("Range: bytes=").Append(from).Append('-').Append(to).Append("\r\n")
             .Append("Connection: close\r\n\r\n")

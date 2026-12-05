@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 public sealed class ServerManifest
 {

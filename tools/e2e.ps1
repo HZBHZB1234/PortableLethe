@@ -34,8 +34,8 @@ function Check([string]$name, [scriptblock]$test) {
     }
 }
 
-$boot = Join-Path $GameDir "LimbusPrivate\logs\boot.log"
-$serverLog = Join-Path $GameDir "LimbusPrivate\logs\server.log"
+$boot = Join-Path $GameDir "PortableLethe\logs\boot.log"
+$serverLog = Join-Path $GameDir "PortableLethe\logs\server.log"
 $bepLog = Join-Path $GameDir "BepInEx\LogOutput.log"
 
 if (-not $NoLaunch) {
@@ -112,7 +112,7 @@ Check "server bound to loopback only" {
 }
 Check "BepInEx chainloader" { $chain }
 Check "static data materialized" {
-    $dir = Join-Path $GameDir "LimbusPrivate\static\StaticData\static-data"
+    $dir = Join-Path $GameDir "PortableLethe\static\StaticData\static-data"
     (Test-Path $dir) -and
         ((Get-ChildItem $dir -Filter *.json -ErrorAction SilentlyContinue | Measure-Object).Count -gt 100)
 }

@@ -1,4 +1,4 @@
-# LimbusPrivate
+# PortableLethe
 
 《边狱公司》(Limbus Company) 的单机私服框架：**解压进游戏根目录即用**，每次启动由启动页询问「原版 / 私服」。
 
@@ -10,7 +10,7 @@
 
 | 资产 | 地址 |
 |---|---|
-| 框架包（解压进游戏根目录） | https://github.com/HZBHZB1234/LimbusPrivate/releases/latest/download/LimbusPrivate-0.1.1-win-x64.zip |
+| 框架包（解压进游戏根目录） | https://github.com/HZBHZB1234/PortableLethe/releases/latest （资产名 `PortableLethe-<版本>-win-x64.zip`） |
 | 服务端包 + 清单（框架自动拉取） | https://github.com/HZBHZB1234/OpenLethe/releases/latest |
 | Il2CppInterop（Unity 6000 修复） | https://github.com/HZBHZB1234/Il2CppInterop/releases |
 
@@ -26,8 +26,8 @@
 | 部分 | 位置 | 说明 |
 |---|---|---|
 | 启动器 | `doorstop/` | fork 自 `NeighTools/UnityDoorstop`：启动页、设置页、注入闸门（原生 C） |
-| 托管核心 | `core/LimbusPrivate.Core` | 出口 IP 选路、.NET 运行时、服务端更新、模组同步、起服健康检查 |
-| 预加载挂钩 | `core/LimbusPrivate.Patcher` | BepInEx preloader patcher，在插件加载**之前**跑核心（所以新模组当次生效） |
+| 托管核心 | `core/PortableLethe.Core` | 出口 IP 选路、.NET 运行时、服务端更新、模组同步、起服健康检查 |
+| 预加载挂钩 | `core/PortableLethe.Patcher` | BepInEx preloader patcher，在插件加载**之前**跑核心（所以新模组当次生效） |
 | 服务端 | `server/`（独立仓库） | 上游 `LEAGUE-OF-NINE/OpenLethe` 的 fork：无鉴权/单用户/SQLite/本地静态数据/DLL 插件 |
 | 打包 | `packaging/` | `build-pack.ps1` 出框架包；`build-server.ps1` 出服务端包 + 清单 |
 
@@ -42,7 +42,7 @@ BepInEx/
   config/ patchers/         ← patchers 里是我们的核心
   unity-libs/6000.3.12.zip  ← 离线生成 interop 用
   plugins/                  ← 空；模组运行时同步
-LimbusPrivate/              ← 运行时目录：launcher.json / server / runtime / static / state / logs
+PortableLethe/              ← 运行时目录：launcher.json / server / runtime / static / state / logs
 ```
 
 包内**不含**：服务端、模组、静态数据、服务端 .NET 运行时、预生成的 interop。
@@ -52,14 +52,14 @@ LimbusPrivate/              ← 运行时目录：launcher.json / server / runti
 
 ```bat
 cd doorstop && build_mingw.bat                     :: 需要 MinGW gcc
-cd core && dotnet build LimbusPrivate.Patcher\LimbusPrivate.Patcher.csproj -c Release
-powershell -File packaging\build-pack.ps1 -Version 0.1.0
-powershell -File packaging\build-server.ps1 -Version 0.1.0 -Dotnet C:\Users\tester\dotnet9\dotnet.exe
+cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
+powershell -File packaging\build-pack.ps1 -Version 0.1.6
+powershell -File packaging\build-server.ps1 -Version 0.1.3
 ```
 
 ## 配置
 
-`LimbusPrivate/launcher.json`（首次运行自动生成；启动页「设置」可改其中常用项）：
+`PortableLethe/launcher.json`（首次运行自动生成；启动页「设置」可改其中常用项）：
 
 | 键 | 含义 |
 |---|---|

@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace LimbusPrivate.UnityData;
+namespace PortableLethe.UnityData;
 
 internal sealed class SerializedTypeInfo
 {

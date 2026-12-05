@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace LimbusPrivate.UnityData;
+namespace PortableLethe.UnityData;
 
 /// <summary>
 /// Reads the TextAsset (class id 49) payload without type trees. Unity serializes it as:

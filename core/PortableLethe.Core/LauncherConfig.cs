@@ -1,10 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
-/// User-facing settings, stored next to the framework in LimbusPrivate/launcher.json.
+/// User-facing settings, stored next to the framework in PortableLethe/launcher.json.
 /// Every field has a working default so a missing/invalid file is not fatal.
 /// </summary>
 public sealed class LauncherConfig

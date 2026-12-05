@@ -1,10 +1,10 @@
 using System.IO.Compression;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Installs the ASP.NET Core runtime the server needs, next to the framework
-/// (LimbusPrivate/runtime) so nothing is installed machine-wide and no admin
+/// (PortableLethe/runtime) so nothing is installed machine-wide and no admin
 /// rights are required. The server itself is framework-dependent on purpose.
 /// </summary>
 public static class RuntimeInstaller

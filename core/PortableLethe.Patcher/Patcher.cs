@@ -1,15 +1,15 @@
 using BepInEx.Preloader.Core.Patching;
-using CoreLog = LimbusPrivate.Core.Log;
+using CoreLog = PortableLethe.Core.Log;
 
-namespace LimbusPrivate.Patcher;
+namespace PortableLethe.Patcher;
 
 /// <summary>
-/// Thin BepInEx preloader patcher: it exists only to give <see cref="LimbusPrivate.Core.Boot"/>
+/// Thin BepInEx preloader patcher: it exists only to give <see cref="PortableLethe.Core.Boot"/>
 /// a place to run where the BepInEx console is already visible and no plugin has
 /// been loaded yet (so freshly updated mods are used by this launch).
 /// </summary>
-[PatcherPluginInfo("limbusprivate.core", "LimbusPrivate Core", "0.1.0")]
-public sealed class LimbusPrivatePatcher : BasePatcher
+[PatcherPluginInfo("portablelethe.core", "PortableLethe Core", "0.1.0")]
+public sealed class PortableLethePatcher : BasePatcher
 {
     public override void Initialize()
     {
@@ -17,7 +17,7 @@ public sealed class LimbusPrivatePatcher : BasePatcher
         CoreLog.Info("patcher 已加载");
         try
         {
-            LimbusPrivate.Core.Boot.Run();
+            PortableLethe.Core.Boot.Run();
         }
         catch (Exception ex)
         {

@@ -1,10 +1,10 @@
-# Publish LimbusPrivate releases with gh (no git push needed for assets).
+# Publish PortableLethe releases with gh (no git push needed for assets).
 #
 #   powershell -File packaging\release.ps1 -Version 0.1.0 [-Context <checkout>] [-DryRun]
 #
 # Steps
 #   1. OpenLethe  : v<ver>  <- openlethe-server-<ver>-win-x64.zip + server-manifest.json
-#   2. LimbusPrivate : v<ver> <- LimbusPrivate-<ver>-win-x64.zip (+ framework-manifest inside)
+#   2. PortableLethe : v<ver> <- PortableLethe-<ver>-win-x64.zip (+ framework-manifest inside)
 #   3. Il2CppInterop: interop-<unity> <- Il2CppInterop.Runtime.dll (patched build)
 #
 # The framework reads the server manifest from
@@ -16,7 +16,7 @@ param(
     [string]$Version = "0.1.0",
     [string]$Context,
     [string]$ServerRepo = "HZBHZB1234/OpenLethe",
-    [string]$MainRepo = "HZBHZB1234/LimbusPrivate",
+    [string]$MainRepo = "HZBHZB1234/PortableLethe",
     [string]$InteropRepo = "HZBHZB1234/Il2CppInterop",
     [switch]$DryRun,
     [switch]$SkipInterop
@@ -29,7 +29,7 @@ $out = Join-Path $here "out"
 
 $serverZip = Join-Path $out ("openlethe-server-{0}-win-x64.zip" -f $Version)
 $serverManifest = Join-Path $out "server-manifest.json"
-$packZip = Join-Path $out ("LimbusPrivate-{0}-win-x64.zip" -f $Version)
+$packZip = Join-Path $out ("PortableLethe-{0}-win-x64.zip" -f $Version)
 $gameInterop = Join-Path "C:\Program Files (x86)\Steam\steamapps\common\Limbus Company" "BepInEx\core\Il2CppInterop.Runtime.dll"
 
 foreach ($f in @($serverZip, $serverManifest, $packZip)) {
@@ -46,7 +46,7 @@ Write-Host "== release $Version =="
 
 # 1. server
 $serverNotes = @"
-LimbusPrivate 服务端 $Version（framework-dependent，需 .NET 9 / ASP.NET Core 9 运行时）。
+PortableLethe 服务端 $Version（framework-dependent，需 .NET 9 / ASP.NET Core 9 运行时）。
 
 - 无鉴权、单用户、SQLite；DLL 插件宿主
 - 静态数据不进包，从本机 Unity 缓存解析
@@ -56,7 +56,7 @@ Invoke-Gh @("release", "create", "v$Version", $serverZip, $serverManifest,
 
 # 2. framework pack
 $packNotes = @"
-LimbusPrivate 框架包 $Version（形似 BepInExPack）。
+PortableLethe 框架包 $Version（形似 BepInExPack）。
 
 解压到游戏根目录即可；每次启动由启动页选择原版 / 私服。
 服务端、模组、.NET 运行时、静态数据均在启动时按需处理。

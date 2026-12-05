@@ -7,11 +7,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>UnityData.Tests</AssemblyName>
-    <RootNamespace>LimbusPrivate.UnityData.Tests</RootNamespace>
+    <RootNamespace>PortableLethe.UnityData.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\UnityData\LimbusPrivate.UnityData.csproj" />
+    <ProjectReference Include="..\UnityData\PortableLethe.UnityData.csproj" />
   </ItemGroup>
 
 </Project>

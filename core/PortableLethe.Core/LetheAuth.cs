@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Gets a login token from the local server and hands it to the Lethe plugin through

@@ -1,4 +1,4 @@
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Resolves every path the framework touches. The game directory is the process
@@ -7,7 +7,7 @@ namespace LimbusPrivate.Core;
 public static class Paths
 {
     public static string GameDir { get; private set; } = "";
-    public static string Root => Path.Combine(GameDir, "LimbusPrivate");
+    public static string Root => Path.Combine(GameDir, "PortableLethe");
     public static string StateDir => Path.Combine(Root, "state");
     public static string LogsDir => Path.Combine(Root, "logs");
     public static string RuntimeDir => Path.Combine(Root, "runtime");

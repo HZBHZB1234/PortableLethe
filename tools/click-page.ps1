@@ -1,4 +1,4 @@
-# Click a LimbusPrivate start-page button from outside the game process.
+# Click a PortableLethe start-page button from outside the game process.
 # Usage: click-page.ps1 -Id 1002   (-Id 1001 = vanilla, 1002 = private)
 param([int]$Id = 1002, [int]$TimeoutSeconds = 60)
 
@@ -22,7 +22,7 @@ while ((Get-Date) -lt $deadline) {
         param($h, $l)
         $sb = New-Object System.Text.StringBuilder 64
         [LP.U]::GetClassName($h, $sb, 64) | Out-Null
-        if ($sb.ToString() -eq 'LimbusPrivatePageClass' -and [LP.U]::IsWindowVisible($h)) {
+        if ($sb.ToString() -eq 'PortableLethePageClass' -and [LP.U]::IsWindowVisible($h)) {
             $script:found = $h
         }
         return $true

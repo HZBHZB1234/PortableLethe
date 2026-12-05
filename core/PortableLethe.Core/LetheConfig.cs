@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace LimbusPrivate.Core;
+namespace PortableLethe.Core;
 
 /// <summary>
 /// Points the Lethe client plugin at our local server before BepInEx loads plugins.

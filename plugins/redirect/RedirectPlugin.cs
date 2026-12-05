@@ -7,7 +7,7 @@ using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
 using UnityEngine.Networking;
 
-namespace LimbusPrivate.Redirect;
+namespace PortableLethe.Redirect;
 
 /// <summary>
 /// Keeps the game's own traffic on this machine.
@@ -22,14 +22,14 @@ namespace LimbusPrivate.Redirect;
 ///
 ///   serverinfo list  -> /serverinfos, with the client's version attached (Lethe forwards it
 ///                       to a third-party JSON whose version list lags behind the game)
-///   API / CDN        -> the local server: API paths verbatim, assets under /limbusprivate/aa
+///   API / CDN        -> the local server: API paths verbatim, assets under /portablelethe/aa
 ///   anything else    -> aborted (launcher.json: BlockUnknownHosts), so the game never reaches
 ///                       third-party services on its own
 /// </summary>
-[BepInPlugin(Guid, "LimbusPrivate Redirect", Version)]
+[BepInPlugin(Guid, "PortableLethe Redirect", Version)]
 public sealed class RedirectPlugin : BasePlugin
 {
-    public const string Guid = "limbusprivate.redirect";
+    public const string Guid = "portablelethe.redirect";
     public const string Version = "0.2.1";
 
     private static Harmony _harmony;
@@ -102,14 +102,14 @@ internal static class LetheCdnPasswordPatch
             harmony.Patch(target, prefix: new HarmonyMethod(prefix));
             _applied = true;
 
-            BepInEx.Logging.Logger.CreateLogSource("LimbusPrivate.Redirect")
+            BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect")
                 .LogInfo("[redirect] 已停用 Lethe 的 CDN 密码请求（不再访问 files.lethelc.site）");
         }
         catch (Exception ex)
         {
             if (_reported) return;
             _reported = true;
-            BepInEx.Logging.Logger.CreateLogSource("LimbusPrivate.Redirect")
+            BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect")
                 .LogWarning($"[redirect] 未能停用 Lethe 的 CDN 密码请求（不影响使用）: {ex.Message}");
         }
     }
@@ -147,7 +147,7 @@ internal static class GameVersion
 }
 
 /// <summary>
-/// The two switches the start page owns, read straight from LimbusPrivate/launcher.json so a
+/// The two switches the start page owns, read straight from PortableLethe/launcher.json so a
 /// manual launch (no launcher) still honours them. Missing/corrupt file = defaults.
 /// </summary>
 internal static class PluginConfig
@@ -166,7 +166,7 @@ internal static class PluginConfig
     {
         try
         {
-            var path = Path.Combine(Paths.GameRootPath, "LimbusPrivate", "launcher.json");
+            var path = Path.Combine(Paths.GameRootPath, "PortableLethe", "launcher.json");
             if (!File.Exists(path)) return defaultValue;
 
             var match = pattern.Match(File.ReadAllText(path));
@@ -189,7 +189,7 @@ internal static class ServerPort
 
     public static int Resolve()
     {
-        var fromEnv = Parse(Environment.GetEnvironmentVariable("LIMBUSPRIVATE_SERVER_ROOT"));
+        var fromEnv = Parse(Environment.GetEnvironmentVariable("PORTABLELETHE_SERVER_ROOT"));
         if (fromEnv is { } envPort) return envPort;
 
         try
@@ -281,7 +281,7 @@ internal static class UrlPatch
                     return;
                 }
 
-                target = $"http://127.0.0.1:{Port}/limbusprivate/aa{uri.AbsolutePath}{uri.Query}";
+                target = $"http://127.0.0.1:{Port}/portablelethe/aa{uri.AbsolutePath}{uri.Query}";
             }
             else if (BlockUnknownHosts)
             {
@@ -303,7 +303,7 @@ internal static class UrlPatch
         {
             if (_quiet) return;
             _quiet = true;
-            BepInEx.Logging.Logger.CreateLogSource("LimbusPrivate.Redirect")
+            BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect")
                 .LogWarning($"[redirect] 改写失败（之后不再重复记录）: {ex.Message}");
         }
     }
@@ -388,7 +388,7 @@ internal static class UrlPatch
         if (Logged.Count > 200 || !Logged.Add(to))
             return;
 
-        BepInEx.Logging.Logger.CreateLogSource("LimbusPrivate.Redirect")
+        BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect")
             .LogInfo($"[redirect] {from} -> {to}");
     }
 
@@ -397,6 +397,6 @@ internal static class UrlPatch
         if (seen.Count > 100 || !seen.Add(line))
             return;
 
-        BepInEx.Logging.Logger.CreateLogSource("LimbusPrivate.Redirect").LogInfo(line);
+        BepInEx.Logging.Logger.CreateLogSource("PortableLethe.Redirect").LogInfo(line);
     }
 }
