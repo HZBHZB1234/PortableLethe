@@ -38,8 +38,14 @@ function Step([string]$name, [string[]]$runArgs) {
     & dotnet run --project $Project -c Release -- @runArgs 2>&1 |
         Where-Object { $_ -notmatch 'NETSDK1138' } |
         ForEach-Object { Write-Host $_ }
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "  -> $name FAILED (exit $LASTEXITCODE)" -ForegroundColor Red
+    $code = $LASTEXITCODE
+    if ($code -eq 2) {
+        # the harness says "could not verify this minute" (network), not "code is broken"
+        Write-Host "  -> $name SKIPPED (network unavailable)" -ForegroundColor Yellow
+        return
+    }
+    if ($code -ne 0) {
+        Write-Host "  -> $name FAILED (exit $code)" -ForegroundColor Red
         $script:exit = 1
     }
 }

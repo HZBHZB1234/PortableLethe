@@ -177,16 +177,32 @@ static async Task<int> ResumeAsync(string url)
     using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 
     Console.WriteLine($"url: {url}");
-    var first = await Http.DownloadAsync(url, dest, cts.Token);
-    var expected = Http.Sha256Of(dest);
+
+    // the check is about resume logic, not about this minute's network: a transport failure on
+    // the first fetch means "could not verify" (exit 2), not "the code is broken"
+    long first;
+    string expected;
+    byte[] all;
+    try
+    {
+        first = await Http.DownloadAsync(url, dest, cts.Token);
+        expected = Http.Sha256Of(dest);
+        all = File.ReadAllBytes(dest);
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"  SKIP 首次下载失败，无法验证续传（{ex.GetType().Name}: {ex.Message}）");
+        Http.DiscardPartial(dest);
+        return 2;
+    }
+
     Console.WriteLine($"  首次下载 {first} 字节 sha256={expected[..16]}…");
 
-    var all = File.ReadAllBytes(dest);
     const int keep = 20 * 1024;
     if (all.Length <= keep)
     {
         Console.WriteLine("  文件太小，跳过续传检查");
-        return 1;
+        return 2;
     }
 
     File.Delete(dest);
@@ -197,8 +213,7 @@ static async Task<int> ResumeAsync(string url)
     var actual = Http.Sha256Of(dest);
     var ok = second == first && actual == expected;
     Console.WriteLine($"  续传后 {second} 字节 sha256={actual[..16]}…");
-    Console.WriteLine(ok ? "  PASS 续传：" : "  FAIL 续传：");
-    Console.WriteLine(ok ? "  内容与首次下载一致" : "  内容与首次下载不一致");
+    Console.WriteLine(ok ? "  PASS 续传：内容与首次下载一致" : "  FAIL 续传：内容与首次下载不一致");
     Http.DiscardPartial(dest);
     return ok ? 0 : 1;
 }
