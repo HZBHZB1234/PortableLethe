@@ -1,8 +1,10 @@
+using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
-using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace PortableLethe.Core;
 
@@ -19,12 +21,21 @@ namespace PortableLethe.Core;
 /// open TLS with no SNI, still validate the certificate against the public roots and the
 /// discordapp.com name, and fetch the signed URL with the correct Host header. Nothing is
 /// intercepted, no hosts file is touched and no certificates are installed.
+///
+/// Only the TLS handshake is ours (it has to be: no SNI is not expressible through HttpClient's
+/// own TLS setup without relying on <c>SslClientAuthenticationOptions.TargetHost</c> staying
+/// empty). Everything above it — request framing, chunked bodies, header parsing, connection
+/// reuse — is <see cref="HttpClient"/>/<see cref="SocketsHttpHandler"/>: the hand-rolled HTTP/1.1
+/// client this used to carry could not read a chunked response and buffered each lane whole.
 /// </summary>
 public static class DiscordCdn
 {
     private const string CdnHost = "cdn.discordapp.com";
     private const string DohEndpoint = "https://doh.pub/dns-query?name=cdn.discordapp.com&type=A";
     private const int Lanes = 6;
+
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
 
     private static readonly string[] AllowedNames = { "discordapp.com", "discord.com" };
 
@@ -63,84 +74,132 @@ public static class DiscordCdn
         var addresses = ResolveAddresses(log);
         if (addresses.Length == 0) return false;
 
-        long total;
+        var tmp = dest + ".tmp";
         try
         {
-            total = ProbeSize(uri, addresses, log);
+            var total = ProbeSize(uri, addresses, log);
+            if (total <= 0) return false;
+            log($"[discord] 直连 {CdnHost}（空 SNI，{addresses.Length} 个 anycast IP，{total / 1024} KB）");
+
+            var lanes = LaneCount(total);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            try
+            {
+                // One file, written positionally: the lanes never sit in memory, so a 300 MB mod
+                // costs 300 MB of disk and a few 64 KB buffers instead of 300 MB of process memory.
+                // The stream is only used to size the file; every byte goes through RandomAccess.
+                using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write,
+                                                   FileShare.ReadWrite, bufferSize: 1))
+                {
+                    stream.SetLength(total);
+                    DownloadLanes(uri, addresses, stream.SafeFileHandle, total, lanes, log);
+                }
+
+                if (File.Exists(dest)) File.Delete(dest);
+                File.Move(tmp, dest);
+                log($"[discord] 下载完成: {total / 1024} KB");
+                return true;
+            }
+            catch
+            {
+                try { File.Delete(tmp); } catch { }
+                throw;
+            }
         }
         catch (Exception ex)
         {
-            log($"[discord] 探测大小失败: {ex.Message}");
+            log($"[discord] 下载失败: {ex.Message}");
             return false;
         }
+    }
 
-        if (total <= 0) return false;
-        log($"[discord] 直连 {CdnHost}（空 SNI，{addresses.Length} 个 anycast IP，{total / 1024} KB）");
-
-        var lanes = (int)Math.Min(Lanes, Math.Max(1, total / (256 * 1024)));
-        var chunk = (total + lanes - 1) / lanes;
-        var parts = new byte[lanes][];
-        var done = 0L;
-        var nextReport = 10;
+    /// <summary>Runs every lane to completion; the first failure aborts the whole download.</summary>
+    private static void DownloadLanes(Uri uri, string[] addresses, SafeFileHandle handle, long total,
+                                      int lanes, Action<string> log)
+    {
+        var progress = new ProgressState(total, log);
+        var tasks = new List<Task>();
+        for (var i = 0; i < lanes; i++)
+        {
+            var (from, to) = LaneBounds(total, lanes, i);
+            if (from > to) break;
+            var laneFrom = from;
+            var laneTo = to;
+            tasks.Add(Task.Run(() => FetchLaneAsync(uri, addresses, handle, laneFrom, laneTo, progress, log)
+                                    .GetAwaiter().GetResult()));
+        }
 
         try
         {
-            var tasks = new List<Task>();
-            for (var i = 0; i < lanes; i++)
-            {
-                var index = i;
-                var from = index * chunk;
-                var to = Math.Min(total - 1, from + chunk - 1);
-                if (from > to) continue;
-
-                tasks.Add(Task.Run(() =>
-                {
-                    parts[index] = FetchRange(uri, addresses, from, to, log);
-                    var bytes = Interlocked.Add(ref done, parts[index].Length);
-                    var percent = (int)(bytes * 100 / total);
-                    lock (parts)
-                    {
-                        if (percent >= nextReport)
-                        {
-                            nextReport = (percent / 10 + 1) * 10;
-                            log($"[discord]   下载中 {percent}%");
-                        }
-                    }
-                }));
-            }
-
             Task.WaitAll(tasks.ToArray());
         }
-        catch (Exception ex)
+        catch (AggregateException ex)
         {
-            log($"[discord] 分块下载失败: {ex.Message}");
-            return false;
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.GetBaseException()).Throw();
+        }
+    }
+
+    /// <summary>
+    /// One range of the object, over the first address that answers. The framework reads the body
+    /// (chunked or not) and hands back a stream; this method only places it at its offset.
+    /// </summary>
+    private static async Task FetchLaneAsync(Uri uri, string[] addresses, SafeFileHandle handle,
+                                             long from, long to, ProgressState progress, Action<string> log)
+    {
+        var expected = to - from + 1;
+        Exception? last = null;
+
+        foreach (var address in addresses)
+        {
+            using var timeout = new CancellationTokenSource(RequestTimeout);
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, PlainUri(uri));
+                request.Version = HttpVersion.Version11;
+                request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(from, to);
+
+                using var response = await ClientFor(address)
+                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                    .ConfigureAwait(false);
+
+                var status = (int)response.StatusCode;
+                // 206 is the ranged answer we asked for. A 200 is only usable for the lane that
+                // starts at zero: the server then ignored Range and sent the object from its first
+                // byte, which is still the right data for that lane.
+                if (status != 206 && !(status == 200 && from == 0))
+                    throw new InvalidOperationException($"HTTP {status}");
+
+                await using var source = await response.Content.ReadAsStreamAsync(timeout.Token)
+                    .ConfigureAwait(false);
+                var buffer = new byte[1 << 16];
+                long left = expected;
+                long at = from;
+                while (left > 0)
+                {
+                    var want = (int)Math.Min(buffer.Length, left);
+                    var read = await source.ReadAsync(buffer.AsMemory(0, want), timeout.Token)
+                        .ConfigureAwait(false);
+                    if (read <= 0) break;
+
+                    await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), at, timeout.Token)
+                        .ConfigureAwait(false);
+                    at += read;
+                    left -= read;
+                    progress.Add(read);
+                }
+
+                if (left != 0) throw new IOException($"长度不符：还差 {left} 字节");
+                return;
+            }
+            catch (Exception ex)
+            {
+                last = ex;
+                log($"[discord] {address} 分块 {from}-{to} 失败: {ex.Message}");
+            }
         }
 
-        var written = 0L;
-        foreach (var part in parts)
-        {
-            if (part is null) return false;
-            written += part.Length;
-        }
-
-        if (written != total)
-        {
-            log($"[discord] 大小不符：期望 {total}，实际 {written}");
-            return false;
-        }
-
-        var tmp = dest + ".tmp";
-        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-        using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-        {
-            foreach (var part in parts) stream.Write(part);
-        }
-
-        if (File.Exists(dest)) File.Delete(dest);
-        File.Move(tmp, dest);
-        log($"[discord] 下载完成: {total / 1024} KB");
-        return true;
+        throw last ?? new IOException("所有地址都失败");
     }
 
     /// <summary>DoH lookup; only Cloudflare's anycast range is accepted.</summary>
@@ -160,7 +219,7 @@ public static class DiscordCdn
                 if (!answer.TryGetProperty("data", out var data)) continue;
 
                 var ip = data.GetString();
-                if (ip is null || !System.Net.IPAddress.TryParse(ip, out var parsed)) continue;
+                if (ip is null || !IPAddress.TryParse(ip, out var parsed)) continue;
                 if (!IsDiscordAnycast(parsed)) continue;
                 list.Add(ip);
             }
@@ -176,7 +235,7 @@ public static class DiscordCdn
         }
     }
 
-    private static bool IsDiscordAnycast(System.Net.IPAddress address)
+    private static bool IsDiscordAnycast(IPAddress address)
     {
         var bytes = address.GetAddressBytes();
         return bytes.Length == 4 && bytes[0] == CloudflareFirstOctet[0] && bytes[1] == CloudflareSecondOctet;
@@ -188,25 +247,26 @@ public static class DiscordCdn
         return KnownAnycast;
     }
 
+    /// <summary>Content-Range's total, or Content-Length when the server ignored the 0-0 range.</summary>
     private static long ProbeSize(Uri uri, string[] addresses, Action<string> log)
     {
         foreach (var address in addresses)
         {
             try
             {
-                var (status, headers, _) = Request(uri, address, 0, 0);
-                if (status is not (200 or 206)) continue;
+                using var timeout = new CancellationTokenSource(RequestTimeout);
+                using var request = new HttpRequestMessage(HttpMethod.Get, PlainUri(uri));
+                request.Version = HttpVersion.Version11;
+                request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
 
-                if (headers.TryGetValue("content-range", out var range))
-                {
-                    var slash = range.LastIndexOf('/');
-                    if (slash >= 0 && long.TryParse(range[(slash + 1)..].Trim(), out var total) && total > 0)
-                        return total;
-                }
+                using var response = ClientFor(address)
+                    .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                    .GetAwaiter().GetResult();
 
-                if (headers.TryGetValue("content-length", out var length) &&
-                    long.TryParse(length.Trim(), out var size) && size > 0)
-                    return size;
+                if (response.StatusCode is not (HttpStatusCode.OK or HttpStatusCode.PartialContent)) continue;
+
+                if (response.Content.Headers.ContentRange?.Length is long total && total > 0) return total;
+                if (response.Content.Headers.ContentLength is long size && size > 0) return size;
             }
             catch (Exception ex)
             {
@@ -217,94 +277,86 @@ public static class DiscordCdn
         return -1;
     }
 
-    private static byte[] FetchRange(Uri uri, string[] addresses, long from, long to, Action<string> log)
+    // ---- transport -------------------------------------------------------------
+
+    private static readonly object ClientGate = new();
+    private static readonly Dictionary<string, HttpClient> Clients = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// A client pinned to one anycast address. The TLS handshake is ours (empty SNI); the request
+    /// it sends is plain <c>http</c> so the handler never renegotiates TLS on top, and the Host
+    /// header keeps the real name so the anycast server routes by it. No proxy, no redirects, no
+    /// content decoding: Range offsets refer to the encoded representation, so decompression here
+    /// would shift every byte count.
+    /// </summary>
+    private static HttpClient ClientFor(string address)
     {
-        Exception? last = null;
-        foreach (var address in addresses)
+        lock (ClientGate)
         {
-            try
-            {
-                var (status, _, body) = Request(uri, address, from, to);
-                if (status is not (200 or 206)) throw new InvalidOperationException($"HTTP {status}");
+            if (Clients.TryGetValue(address, out var existing)) return existing;
 
-                var expected = (int)(to - from + 1);
-                if (body.Length != expected)
-                    throw new InvalidOperationException($"长度不符 {body.Length} != {expected}");
-
-                return body;
-            }
-            catch (Exception ex)
+            var endpoint = new IPEndPoint(IPAddress.Parse(address), 443);
+            var handler = new SocketsHttpHandler
             {
-                last = ex;
-                log($"[discord] {address} 分块 {from}-{to} 失败: {ex.Message}");
-            }
+                UseProxy = false,
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.None,
+                ConnectTimeout = ConnectTimeout,
+                ConnectCallback = (_, ct) => ConnectEmptySniAsync(endpoint, ct),
+            };
+
+            var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("PortableLethe/0.2 (+https://github.com/HZBHZB1234)");
+            Clients[address] = client;
+            return client;
         }
-
-        throw last ?? new IOException("所有地址都失败");
     }
 
-    /// <summary>One HTTP/1.1 request over a fresh empty-SNI TLS connection to <paramref name="address"/>.</summary>
-    private static (int status, Dictionary<string, string> headers, byte[] body) Request(
-        Uri uri, string address, long from, long to)
+    private static async ValueTask<Stream> ConnectEmptySniAsync(IPEndPoint endpoint, CancellationToken ct)
     {
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        using var client = new TcpClient();
-        if (!client.ConnectAsync(address, 443).Wait(TimeSpan.FromSeconds(8)))
-            throw new TimeoutException("连接超时");
-
-        using var ssl = new SslStream(client.GetStream(), leaveInnerStreamOpen: false, ValidateCertificate);
-        // empty targetHost: no SNI is sent, which is exactly what gets past the block
-        ssl.AuthenticateAsClient(string.Empty);
-
-        var request = new StringBuilder()
-            .Append("GET ").Append(uri.PathAndQuery).Append(" HTTP/1.1\r\n")
-            .Append("Host: ").Append(uri.Host).Append("\r\n")
-            .Append("User-Agent: PortableLethe/0.1\r\n")
-            .Append("Accept: */*\r\n")
-            .Append("Range: bytes=").Append(from).Append('-').Append(to).Append("\r\n")
-            .Append("Connection: close\r\n\r\n")
-            .ToString();
-
-        var payload = Encoding.ASCII.GetBytes(request);
-        ssl.Write(payload, 0, payload.Length);
-        ssl.Flush();
-
-        var buffer = new MemoryStream();
-        var chunk = new byte[1 << 16];
-        int read;
-        while ((read = ssl.Read(chunk, 0, chunk.Length)) > 0) buffer.Write(chunk, 0, read);
-
-        var raw = buffer.ToArray();
-        var split = FindHeaderEnd(raw);
-        if (split < 0) throw new IOException("响应头不完整");
-
-        var head = Encoding.ASCII.GetString(raw, 0, split);
-        var lines = head.Split("\r\n");
-        var statusText = lines[0];
-        var status = statusText.Contains(' ') && int.TryParse(statusText.Split(' ')[1], out var code) ? code : 0;
-
-        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 1; i < lines.Length; i++)
+        var socket = new Socket(endpoint.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
         {
-            var colon = lines[i].IndexOf(':');
-            if (colon <= 0) continue;
-            headers[lines[i][..colon].Trim()] = lines[i][(colon + 1)..].Trim();
+            await socket.ConnectAsync(endpoint, ct).ConfigureAwait(false);
+            var ssl = new SslStream(new NetworkStream(socket, ownsSocket: true),
+                                    leaveInnerStreamOpen: false, ValidateCertificate);
+            // empty targetHost: no SNI is sent, which is exactly what gets past the block
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = string.Empty,
+                RemoteCertificateValidationCallback = ValidateCertificate,
+                CertificateRevocationCheckMode = X509RevocationMode.NoCheck,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+            }, ct).ConfigureAwait(false);
+            return ssl;
         }
-
-        var bodyLength = raw.Length - (split + 4);
-        var body = new byte[bodyLength];
-        Array.Copy(raw, split + 4, body, 0, bodyLength);
-        return (status, headers, body);
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
     }
 
-    private static int FindHeaderEnd(byte[] data)
+    /// <summary>The signed URL with its scheme swapped to http: the handler then just writes our
+    /// already-encrypted stream, while Host/Path/Query stay exactly what Discord signed.</summary>
+    internal static Uri PlainUri(Uri uri)
     {
-        for (var i = 0; i + 3 < data.Length; i++)
-        {
-            if (data[i] == 13 && data[i + 1] == 10 && data[i + 2] == 13 && data[i + 3] == 10) return i;
-        }
+        var builder = new UriBuilder(uri) { Scheme = Uri.UriSchemeHttp, Port = -1 };
+        return builder.Uri;
+    }
 
-        return -1;
+    // ---- lane arithmetic (internal: the offline checks prove it) -----------------
+
+    /// <summary>One lane per 256 KB of object, capped at <see cref="Lanes"/>.</summary>
+    internal static int LaneCount(long total) =>
+        (int)Math.Min(Lanes, Math.Max(1, total / (256 * 1024)));
+
+    /// <summary>Inclusive byte range of lane <paramref name="index"/>; empty when it starts past the end.</summary>
+    internal static (long from, long to) LaneBounds(long total, int lanes, int index)
+    {
+        var chunk = (total + lanes - 1) / lanes;
+        var from = index * chunk;
+        return (from, Math.Min(total - 1, from + chunk - 1));
     }
 
     /// <summary>
@@ -329,5 +381,33 @@ public static class DiscordCdn
         }
 
         return name.Length == 0 && errors == SslPolicyErrors.None;
+    }
+
+    /// <summary>Bytes landed so far, logged in 10% steps.</summary>
+    private sealed class ProgressState
+    {
+        private readonly long _total;
+        private readonly Action<string> _log;
+        private readonly object _gate = new();
+        private long _done;
+        private int _next = 10;
+
+        public ProgressState(long total, Action<string> log)
+        {
+            _total = total;
+            _log = log;
+        }
+
+        public void Add(int bytes)
+        {
+            var done = Interlocked.Add(ref _done, bytes);
+            lock (_gate)
+            {
+                var percent = (int)(done * 100 / _total);
+                if (percent < _next) return;
+                _next = (percent / 10 + 1) * 10;
+                _log($"[discord]   下载中 {percent}%");
+            }
+        }
     }
 }

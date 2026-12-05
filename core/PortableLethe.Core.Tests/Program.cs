@@ -127,6 +127,38 @@ static int RunOfflineChecks()
               direct,
           }, "x", "y").Candidates.Distinct().Count() == 2);
 
+    Console.WriteLine("== DiscordCdn transport (offline) ==");
+    var signed = new Uri("https://cdn.discordapp.com/attachments/1/2/Lethe.dll?ex=6790&is=6790&hm=abc123");
+    var plain = DiscordCdn.PlainUri(signed);
+    Check("signed URL keeps the host", plain.Host == "cdn.discordapp.com", plain.Host);
+    Check("signed URL becomes plain http (our empty-SNI TLS runs underneath)",
+          plain.Scheme == Uri.UriSchemeHttp && plain.IsDefaultPort, plain.ToString());
+    Check("path and query survive verbatim",
+          plain.AbsolutePath == signed.AbsolutePath && plain.Query == signed.Query,
+          plain.PathAndQuery);
+    Check("the channel is still gated by host name",
+          DiscordCdn.Accepts(signed.ToString()) && !DiscordCdn.Accepts("https://example.com/x"));
+
+    Check("small objects download in one lane", DiscordCdn.LaneCount(200 * 1024) == 1,
+          DiscordCdn.LaneCount(200 * 1024).ToString());
+    Check("lanes grow with size and cap at six",
+          DiscordCdn.LaneCount(512 * 1024) == 2 && DiscordCdn.LaneCount(6L * 1024 * 1024) == 6,
+          $"{DiscordCdn.LaneCount(512 * 1024)} / {DiscordCdn.LaneCount(6L * 1024 * 1024)}");
+    foreach (var total in new long[] { 1, 1023, 300 * 1024, 1024 * 1024 + 7, 6L * 1024 * 1024, 300L * 1024 * 1024 + 12345 })
+    {
+        var lanes = DiscordCdn.LaneCount(total);
+        long covered = 0;
+        var ok = true;
+        for (var i = 0; i < lanes; i++)
+        {
+            var (from, to) = DiscordCdn.LaneBounds(total, lanes, i);
+            if (from != covered || from > to) { ok = false; break; }
+            covered = to + 1;
+        }
+
+        Check($"lanes tile {total} bytes exactly once", ok && covered == total, $"covered {covered}");
+    }
+
     Console.WriteLine();
     Console.WriteLine($"{passed} passed, {failed} failed");
     return failed;
