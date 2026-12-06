@@ -253,8 +253,26 @@ public static class ServerRunner
             psi.Environment["AssetCdnHeader"] = cfg.AssetCdnHeader;
         if (!string.IsNullOrEmpty(runtimeDir))
         {
+            /* DOTNET_ROOT alone is not enough on modern hosts: since .NET 9 the host prefers the
+             * architecture-specific variable, so a machine with DOTNET_ROOT_X64 set (any SDK or
+             * agent-injected environment) made the apphost ignore our portable runtime, resolve
+             * the system install instead and die with 0x80008096 "You must install or update
+             * .NET" — while the pinned 9.0.x sat right there. Set both, plus the legacy (x86) key. */
             psi.Environment["DOTNET_ROOT"] = runtimeDir;
             psi.Environment["DOTNET_ROOT(x86)"] = runtimeDir;
+            var archVariable = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+            {
+                System.Runtime.InteropServices.Architecture.X64 => "DOTNET_ROOT_X64",
+                System.Runtime.InteropServices.Architecture.X86 => "DOTNET_ROOT_X86",
+                System.Runtime.InteropServices.Architecture.Arm64 => "DOTNET_ROOT_ARM64",
+                _ => null,
+            };
+            if (archVariable is not null) psi.Environment[archVariable] = runtimeDir;
+            Log.Info($"服务端 DOTNET_ROOT: {runtimeDir}");
+        }
+        else
+        {
+            Log.Warn("没有本地运行时目录，服务端将回落到系统 .NET（要求机器上装有 ASP.NET Core 9）");
         }
 
         Log.Info($"启动服务端: {entryPath} (port {port})");
