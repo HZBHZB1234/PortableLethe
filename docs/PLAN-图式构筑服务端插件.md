@@ -129,8 +129,7 @@ CardType: PERSONALITY EGO      EventPickKind: SINNER PERSONALITY EGO KEYWORD SWA
 ### 1.3 目录结构（新增）
 
 ```
-server/plugins/limto-schemacraft/
-  plugin.json                     { id, version, entry: "OpenLethe.LimtoSchemaCraft.dll", enabled }
+server/plugins/limto-schemacraft/           ← 部署时整个目录丢进 <服务端>\plugins\ 即可
   OpenLethe.LimtoSchemaCraft.csproj
   Plugin.cs                       IPlugin：注册服务 + MapEndpoints
   Wire/LimtoWire.cs               15 组 Req/Res DTO（字段名逐字照 Server/ReqPacket_*.cs）
@@ -149,6 +148,9 @@ server/plugins/limto-schemacraft/
   Endpoints/*.cs                  15 个 MapPost
   tests/                          xunit：地图可重放、seq 不变量、pending 分派、结算公式
 ```
+
+> 宿主现在按 BepInEx 语义加载：`plugins\` 下**递归扫 `*.dll`**，实例化其中每个 `IPlugin`。
+> 没有 `plugin.json` 也行（子目录只是整理用）；`{"enabled": false}` 可停用整个目录。
 
 ### 1.4 状态与持久化
 
@@ -323,7 +325,7 @@ server/plugins/limto-schemacraft/
 
 ### P1 · 骨架 + 只读链路（1 天）
 
-1. 插件工程/`plugin.json`/构建脚本；宿主加载成功（看 `logs/plugins/limto-schemacraft.log`）。
+1. 插件工程/构建脚本；宿主加载成功（看 `logs/plugins/OpenLethe.LimtoSchemaCraft.dll.log` 里的 `endpoints mapped`）。
 2. `Static/StaticBundle`：装载 schema-craft 六表，启动自检日志（行数、packDefinition 数、enemySet 数），
    **缺表只降级不崩**（逐表容错）。
 3. 端点 1 与 14 的只读实现（无局时 `result` 不含 `run`）。
@@ -408,8 +410,8 @@ server/plugins/limto-schemacraft/
 2. **回放式验收**：用 1.120.1 真实 req 序列喂插件（随机部分打桩），断言状态推进与回包字段集
    与真机同构（不做字节级 diff）。
 3. 崩溃/重启恢复：进程重启后有进行中局，`GetInfo` 能复原。
-4. 打包：把 `plugins/limto-schemacraft/` 塞进 `packaging/build-server.ps1` 的 publish 目录
-   （现在是 `dotnet publish` 到 `out/server-staging` 再整包，插件目录 publish 后拷贝即可）。
+4. 打包：把 `artifacts/plugin/` 整目录拷进服务端发布包的 `plugins\limto-schemacraft\`
+   （包自带 `plugins\`，且框架升级保留它；`packaging/build-server.ps1` 之后也可加一步自动拷贝）。
 5. 文档：`docs/02-使用说明.md` 增补「图式构筑」开关与已知限制。
 
 **总估**：「能玩通」约 10–11 个工作日；若要做到「分布不可区分」再加约 5–6.5 天校准（见 §3.4/§3.5），合计 15–17 天。P2/P5 是两个大头。
