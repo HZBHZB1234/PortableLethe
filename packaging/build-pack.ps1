@@ -197,4 +197,7 @@ $size = (Get-Item $zip).Length
 Write-Host ("pack ok: {0} ({1:N1} MB, {2} files, sha256 {3})" -f $zip, ($size / 1MB), $files.Count, $hash)
 Write-Host ("manifest: {0}" -f (Join-Path $OutDir "framework-manifest.json"))
 Write-Host ("staging: {0}" -f $staging)
-Write-Host ("notes:   {0} ({1} chars)" -f ($NotesFile ? $NotesFile : "(none)"), $NotesText.Length)
+# Windows PowerShell 5.1 has no ternary operator; the documented command line is
+# `powershell -File packaging\build-pack.ps1`, so keep this 5.1-compatible.
+$notesLabel = if ($NotesFile) { $NotesFile } else { "(none)" }
+Write-Host ("notes:   {0} ({1} chars)" -f $notesLabel, $NotesText.Length)
