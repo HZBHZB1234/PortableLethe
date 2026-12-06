@@ -15,17 +15,21 @@
 
 | 资产 | 地址 |
 |---|---|
-| 框架包 **v0.1.9**（解压进游戏根目录） | https://github.com/HZBHZB1234/PortableLethe/releases/tag/v0.1.9 （资产名 `PortableLethe-<版本>-win-x64.zip`，同版本附带 `framework-manifest.json` 供启动器自更新使用） |
-| 服务端包 **v0.1.5** + 清单（框架自动拉取） | https://github.com/HZBHZB1234/OpenLethe/releases/tag/v0.1.5 |
+| 框架包 **v0.1.10**（解压进游戏根目录） | https://github.com/HZBHZB1234/PortableLethe/releases/tag/v0.1.10 （资产名 `PortableLethe-<版本>-win-x64.zip`，同版本附带 `framework-manifest.json` 供启动器自更新使用） |
+| 服务端包 **v0.1.6** + 清单（框架自动拉取） | https://github.com/HZBHZB1234/OpenLethe/releases/tag/v0.1.6 |
 | Il2CppInterop（Unity 6000 修复） | https://github.com/HZBHZB1234/Il2CppInterop/releases |
 
-框架包与服务端**必须成对**用（本轮：框架 v0.1.9 ↔ 服务端 v0.1.5）。发布动作一键复现见
-`packaging\release.ps1`，本轮 release notes 正文在 `packaging\notes\`。
+框架包与服务端**必须成对**用（本轮：框架 v0.1.10 ↔ 服务端 v0.1.6）。发布动作一键复现见
+`packaging\release.ps1`（需要 PowerShell 7：`pwsh -File`，脚本正文含中文且无 BOM），
+本轮 release notes 正文在 `packaging\notes\`。
 
 ## 验证状态
 
 - 干净安装 → 启动页 → 私服 → 自动拉运行时/服务端/模组 → 起服 → `Steam login complete! uid=1` → 标题画面
   （真机 2026-12-04）
+- 平铺升级实测：用生产更新路径把本机 `server\` 从 0.1.5 升到 0.1.6，`plugins\`（含图式构筑插件）、
+  `data\`（局内存档）原样保留，起服 `/health` + `/api/GetLimtoChessInfo` 均 200（2026-12-06）
+- 新布局离线回归：迁移 / 更新保留 / 坏包回滚三幕 24 断言全过；插件加载 10 项测试全过（2026-12-06）
 - `tools/e2e.ps1`：**7/7 PASS**（详见 `docs/04-端到端验收记录.md`）
 - `tools/native-test.ps1`：SHA-256 对齐 FIPS 向量；内置 miniz 解压结果与 `Expand-Archive`
   **逐字节一致**（0.1.9 包 310 个文件）
@@ -58,11 +62,19 @@ BepInEx/
   core/                     ← be.793 + 支持 Unity 6000 的 Il2CppInterop（fork）
   config/ patchers/         ← patchers 里是我们的核心
   unity-libs/6000.3.12.zip  ← 离线生成 interop 用
-  plugins/                  ← 空；模组运行时同步
-PortableLethe/              ← 运行时目录：launcher.json / server / runtime / static / state / logs
+  plugins/                  ← 空；客户端模组运行时同步（这是游戏侧，不是服务端插件）
+PortableLethe/              ← 运行时目录：launcher.json / data / server / runtime / static / state / logs
+  data/openlethe.db         ← 账号库（服务端升级不碰）
+  server/                   ← 服务端包（平铺，没有版本号子目录）
+    plugins/                ← **服务端模组**：丢 dll 进来即可，递归扫描；升级保留
+    data/ logs/             ← 服务端/插件的运行时状态与日志，升级保留
 ```
 
+服务端版本只记在 `PortableLethe\state\server.json`，包内另带 `server-version.json`（手动解压也能被认出来）。
+模组安装见 `docs/02-使用说明.md`「服务端模组（DLL 插件）安装」。
+
 包内**不含**：服务端、模组、静态数据、服务端 .NET 运行时、预生成的 interop。
+服务端包自带 `plugins\`（空目录 + 说明），升级时框架保留它、`data\`、`logs\`。
 这些都在启动时按需处理（首启生成 interop 约 4–6 分钟，控制台可见）。
 
 ## 构建
