@@ -38,7 +38,7 @@ public static class ServerUpdater
         public string Entry { get; set; } = "OpenLethe.Server.exe";
     }
 
-    public static (string dir, string entry)? Ensure(LauncherConfig cfg, RoutePlan plan, CancellationToken ct)
+    public static (string dir, string entry)? Ensure(LauncherConfig cfg, CancellationToken ct)
     {
         var state = ReadState();
         var installedDir = state is null ? null : Path.Combine(Paths.ServerDir, state.Version);
@@ -58,7 +58,9 @@ public static class ServerUpdater
             return null;
         }
 
-        var manifest = FetchManifestWithFallback(cfg, plan, ct);
+        // Stage 1: the manifest. Tiny object, and most launches need no update at all, so this is
+        // plain configuration order (direct -> prefixes) with no country lookup and no probing.
+        var (manifest, manifestChannel) = FetchManifestWithFallback(cfg, ct);
         if (manifest is null)
         {
             if (haveInstalled)
@@ -88,7 +90,7 @@ public static class ServerUpdater
             var cmp = CompareVersions(manifest.Version, state!.Version);
             if (cmp == 0)
             {
-                Log.Info($"服务端已是最新: {state.Version}");
+                Log.Info($"服务端已是最新: {state.Version}（清单经 {manifestChannel}）");
                 CleanupOldVersions(state.Version);
                 return (installedDir!, state.Entry);
             }
@@ -109,7 +111,14 @@ public static class ServerUpdater
         var entry = Path.Combine(dir, manifest.Entry);
         var zip = Path.Combine(Paths.StateDir, $"server-{manifest.Version}.zip");
 
-        // prove which candidate can actually move 17 MB before picking one
+        // Stage 2: an update is really going to happen, so now the expensive part is worth it —
+        // the egress country (six-hour cache, direct/proxy modes skip it) only orders the
+        // candidates; a 256 KB ranged GET against the real asset decides who goes first.
+        var geo = Router.GeoAsync(cfg, ct).GetAwaiter().GetResult();
+        var plan = Router.PlanFor(cfg, geo);
+        Log.Info($"下载通道: {plan.Label}");
+        if (plan.Reason.Length > 0) Log.Info($"选路依据: {plan.Reason}");
+
         var ranked = Router.RankForAsync(plan, cfg, manifest.Url, ct).GetAwaiter().GetResult();
 
         foreach (var target in ranked.Targets(manifest.Url))
@@ -163,33 +172,47 @@ public static class ServerUpdater
         return null;
     }
 
-    private static ServerManifest? FetchManifestWithFallback(LauncherConfig cfg, RoutePlan plan, CancellationToken ct)
+    /// <summary>
+    /// Fetches the manifest from the first channel that answers, and remembers that channel for
+    /// the next launches (six hours). Order comes from <see cref="Router.ManifestCandidates"/>:
+    /// direct first in auto mode, but a channel that worked last time keeps its place at the
+    /// front — on a mainland network that means one mirror request instead of a direct stall.
+    /// </summary>
+    private static (ServerManifest? manifest, string channel) FetchManifestWithFallback(
+        LauncherConfig cfg, CancellationToken ct)
     {
-        var urls = plan.Urls(cfg.ServerManifestUrl);
+        var candidates = Router.ManifestCandidates(cfg, Router.LastGoodManifestPrefix(cfg));
         var errors = new List<string>();
 
-        foreach (var url in urls)
+        foreach (var candidate in candidates)
         {
+            var url = candidate.Wrap(cfg.ServerManifestUrl);
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 // a slow or blocked manifest costs a few seconds, never the launch
-                cts.CancelAfter(TimeSpan.FromSeconds(8));
-                Log.Info($"读取服务端清单: {url}");
+                cts.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(cfg.ManifestAttemptSeconds, 1, 60)));
+                Log.Info($"读取服务端清单（{candidate.Label}）: {url}");
                 var json = Http.GetStringAsync(url, cts.Token).GetAwaiter().GetResult();
                 var manifest = JsonSerializer.Deserialize<ServerManifest>(json, ServerManifest.JsonOptions);
-                if (manifest is not null) return manifest;
-                errors.Add($"{url}: 清单为空");
+                if (manifest is null)
+                {
+                    errors.Add($"{url}: 清单为空");
+                    continue;
+                }
+
+                Router.NoteManifestSuccess(cfg, candidate.Prefix);
+                return (manifest, candidate.Label);
             }
             catch (Exception ex)
             {
                 errors.Add($"{url}: {ex.Message}");
-                Log.Warn($"读取服务端清单失败（{url}）: {ex.Message}");
+                Log.Warn($"读取服务端清单失败（{candidate.Label}）: {ex.Message}");
             }
         }
 
         if (errors.Count > 0) Log.Warn("清单候选全部失败: " + string.Join(" | ", errors));
-        return null;
+        return (null, "");
     }
 
     /// <summary>

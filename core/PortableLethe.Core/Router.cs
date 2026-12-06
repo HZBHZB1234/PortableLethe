@@ -84,31 +84,36 @@ public sealed class RoutePlan
 }
 
 /// <summary>
-/// Chooses how to reach GitHub, then proves the choice before trusting it.
+/// Decides how to reach GitHub in two deliberately separate stages, because they cost very
+/// different amounts and happen at very different rates.
 ///
-/// History matters here: the previous implementation raced HEAD requests against
-/// <c>github.com/favicon.ico</c> and cached the winner for six hours. That measured
-/// time-to-first-byte of a tiny object, which is the one thing a reset-after-1MB connection
-/// does perfectly — so a mainland user was pinned to a direct GitHub connection that could
-/// never finish a 17 MB release asset (docs/06-选路失败复盘.md has the full post-mortem).
+/// <b>Stage 1 — the manifest</b> (<see cref="ManifestCandidates"/>). A release manifest is a
+/// couple hundred bytes and most launches do not need an update, so this is pure configuration:
+/// direct first, then the configured prefixes (a "proxy" mode puts the prefixes first, and
+/// "direct" never uses them). No probing, no country lookup, no state. If it fails everywhere the
+/// launch carries on with the installed version — that is the same fallback the native framework
+/// updater has always used.
 ///
-/// The rules now:
-/// <list type="number">
-/// <item>egress country decides the <b>starting order</b> only (China/unknown → mirror first);
-/// sources are probed concurrently and a single answer is enough;</item>
-/// <item>before a large download the candidates are tested against the <b>real asset</b> with a
-/// ranged GET of a few hundred kilobytes (<see cref="Http.ProbeAsync"/>), and only a candidate
-/// that actually delivers bytes keeps its place at the front;</item>
-/// <item>a failure anywhere demotes that candidate for the rest of the process and wipes the
-/// cache, so the next launch re-probes instead of repeating the mistake for hours.</item>
-/// </list>
+/// <b>Stage 2 — a real download</b> (<see cref="GeoAsync"/> + <see cref="PlanFor"/> +
+/// <see cref="RankForAsync"/>). Only reached when the manifest says an update is actually needed.
+/// The egress country is fetched lazily (6 h cache, one source is enough, and <c>direct</c>/
+/// <c>proxy</c> modes skip it entirely because their order is already explicit), and it only
+/// decides the *starting order*. What actually decides is a ranged 256 KB GET against the real
+/// asset, which is the one measurement that distinguishes "GitHub answers" from "GitHub dies
+/// after 1 MB" (docs/06-选路失败复盘.md).
+///
+/// Consequence: a normal launch costs one request, an update costs one probe round, and the
+/// country lookup is a six-hourly diagnostic that never blocks anything.
 /// </summary>
 public static class Router
 {
-    private const int CacheVersion = 2;
+    private const int GeoCacheVersion = 3;
 
-    private static string RouteCacheFile => Path.Combine(Paths.StateDir, "route.json");
+    private static string GeoCacheFile => Path.Combine(Paths.StateDir, "geo.json");
     private static string ProbeCacheFile => Path.Combine(Paths.StateDir, "probe.json");
+
+    /// <summary>Cache file of the old single-route design; removed on sight.</summary>
+    private static string LegacyRouteCacheFile => Path.Combine(Paths.StateDir, "route.json");
 
     private static readonly object Gate = new();
 
@@ -121,44 +126,78 @@ public static class Router
         PropertyNameCaseInsensitive = true,
     };
 
+    private static readonly RouteCandidate Direct = new() { Prefix = "", Label = "direct" };
+
     public static bool IsGitHubUrl(string url) =>
         url.Contains("://github.com/", StringComparison.OrdinalIgnoreCase)
         || url.Contains("://objects.githubusercontent.com/", StringComparison.OrdinalIgnoreCase)
         || url.Contains("://raw.githubusercontent.com/", StringComparison.OrdinalIgnoreCase)
         || url.Contains("://gist.githubusercontent.com/", StringComparison.OrdinalIgnoreCase);
 
-    // ------------------------------------------------------------------ resolve
+    // ------------------------------------------------------------------ stage 1: manifest
 
-    public static async Task<RoutePlan> ResolveAsync(LauncherConfig cfg, CancellationToken ct)
+    /// <summary>
+    /// Candidate order for the (tiny, frequent, cheap) manifest fetch. Pure: same inputs, same
+    /// list — which is what makes it testable without a network.
+    ///
+    /// <paramref name="rememberedPrefix"/> is the channel that served the manifest last time
+    /// (see <see cref="NoteManifestSuccess"/>): it goes first when it is still configured, so a
+    /// mainland machine reaches the mirror directly instead of paying a direct-connection stall
+    /// on every launch.
+    /// </summary>
+    public static IReadOnlyList<RouteCandidate> ManifestCandidates(LauncherConfig cfg,
+                                                                   string? rememberedPrefix = null)
     {
-        var mode = (cfg.AccelMode ?? "auto").Trim().ToLowerInvariant();
+        var mode = Mode(cfg);
         var prefixes = Prefixes(cfg);
+        var list = new List<RouteCandidate>();
 
         if (mode == "direct")
         {
-            return new RoutePlan
-            {
-                Candidates = new[] { Direct },
-                Label = "direct (config)",
-                Reason = "AccelMode=direct：按配置完全不使用加速前缀",
-                Probe = false,
-            };
+            list.Add(Direct);
+            return list;
         }
 
         if (mode == "proxy")
         {
-            var forced = prefixes.Select(AsCandidate).Append(Direct).ToArray();
-            return new RoutePlan
-            {
-                Candidates = forced,
-                Label = $"proxy (config) {prefixes.FirstOrDefault() ?? "（未配置前缀）"}",
-                Reason = "AccelMode=proxy：按配置强制先走加速前缀",
-            };
+            // "always accelerate", but a dead prefix list must not wedge the launch: direct is
+            // still the last resort (it is only reached after every prefix failed)
+            foreach (var prefix in prefixes) Add(list, prefix);
+            Add(list, null);
+            return list;
         }
 
-        if (TryReadRouteCache(cfg, out var cached))
+        var remembered = (rememberedPrefix ?? "").Trim();
+        if (remembered.Length > 0 && prefixes.Any(p => Same(p, remembered)))
+            Add(list, remembered);
+
+        Add(list, null);
+        foreach (var prefix in prefixes) Add(list, prefix);
+        return list;
+
+        void Add(List<RouteCandidate> target, string? prefix)
         {
-            Log.Info($"沿用缓存的下载通道: {cached.Label}");
+            var candidate = AsCandidate(prefix);
+            if (!target.Contains(candidate)) target.Add(candidate);
+        }
+    }
+
+    // ------------------------------------------------------------------ stage 2: egress country
+
+    /// <summary>
+    /// Egress country, lazily and at most once per <see cref="LauncherConfig.GeoCacheMinutes"/>.
+    /// Never called for <c>direct</c>/<c>proxy</c> mode (their order is explicit) and never called
+    /// unless an update is really going to be downloaded.
+    /// </summary>
+    public static async Task<GeoVerdict?> GeoAsync(LauncherConfig cfg, CancellationToken ct)
+    {
+        var mode = Mode(cfg);
+        if (mode == "direct" || mode == "proxy") return null;
+
+        if (TryReadGeoCache(cfg, out var cached, out var age))
+        {
+            Log.Info($"沿用归属缓存: {(string.IsNullOrEmpty(cached.Country) ? "未知" : cached.Country)}" +
+                     $"（{age.TotalMinutes:F0} 分钟前测得，{cfg.GeoCacheMinutes} 分钟内有效）");
             return cached;
         }
 
@@ -170,37 +209,77 @@ public static class Router
             ? $"出口 IP 归属: 未知（{verdict.Detail}）"
             : $"出口 IP 归属: {verdict.Country}（{HostOf(verdict.Source)}，{verdict.Detail}）");
 
-        // China and "unknown" both start with the mirror. Unknown used to start with direct,
-        // which meant the worse the network (i.e. the more the probe failed), the more surely we
-        // picked the channel that cannot deliver the file.
-        var mirrorFirst = verdict.Country is null || string.Equals(verdict.Country, "CN", StringComparison.OrdinalIgnoreCase);
-
-        var candidates = new List<RouteCandidate>();
-        if (mirrorFirst) candidates.AddRange(prefixes.Select(AsCandidate));
-        candidates.Add(Direct);
-        if (!mirrorFirst) candidates.AddRange(prefixes.Select(AsCandidate));
-
-        var china = string.Equals(verdict.Country, "CN", StringComparison.OrdinalIgnoreCase);
-        var plan = new RoutePlan
-        {
-            Candidates = candidates,
-            Country = verdict.Country,
-            CountrySource = verdict.Source,
-            Label = china ? "proxy (CN)"
-                : verdict.Country is null ? "镜像优先（归属未知）"
-                : $"direct ({verdict.Country})",
-            Reason = china
-                ? "归属 CN → 镜像优先"
-                : verdict.Country is null
-                    ? "归属探测无结论 → 镜像优先（能力探测再定）"
-                    : $"归属 {verdict.Country} → 直连优先",
-        };
-
-        WriteRouteCache(plan);
-        return plan;
+        WriteGeoCache(cfg, verdict, keepManifestHint: true);
+        return verdict;
     }
 
-    // ------------------------------------------------------------------ capability
+    // ------------------------------------------------------------------ stage 2: plan
+
+    /// <summary>
+    /// Turns a (possibly null) egress verdict into an ordered candidate list. The verdict only
+    /// orders: China and "unknown" start with the mirrors (the old code started unknown with
+    /// direct, which turned "the probe failed" into "use the channel that cannot work"), everyone
+    /// else starts direct. Every plan keeps all candidates, so a wrong guess is a few seconds.
+    /// </summary>
+    public static RoutePlan PlanFor(LauncherConfig cfg, GeoVerdict? geo)
+    {
+        var mode = Mode(cfg);
+        var prefixes = Prefixes(cfg).Select(p => AsCandidate(p)).ToList();
+
+        var candidates = new List<RouteCandidate>();
+        string label;
+        string reason;
+        var probe = true;
+
+        if (mode == "direct")
+        {
+            candidates.Add(Direct);
+            label = "direct (config)";
+            reason = "AccelMode=direct：按配置完全不使用加速前缀";
+            probe = false;
+        }
+        else if (mode == "proxy")
+        {
+            candidates.AddRange(prefixes);
+            candidates.Add(Direct);
+            label = $"proxy (config) {prefixes.FirstOrDefault()?.Label ?? "（未配置前缀）"}";
+            reason = "AccelMode=proxy：按配置强制先走加速前缀";
+        }
+        else
+        {
+            var china = geo is not null && geo.IsChina;
+            // unknown and China both start with the mirrors; the trailing OrderBy demotes any
+            // prefix that already failed this process, so a broken mirror cannot pin the plan
+            var mirrorFirst = geo is null || china;
+
+            if (mirrorFirst) candidates.AddRange(prefixes);
+            candidates.Add(Direct);
+            if (!mirrorFirst) candidates.AddRange(prefixes);
+
+            label = china ? "proxy (CN)"
+                : geo?.Country is null ? "镜像优先（归属未知）"
+                : $"direct ({geo.Country})";
+            reason = china
+                ? "归属 CN → 镜像优先"
+                : geo?.Country is null
+                    ? "归属未知 → 镜像优先（能力探测再定）"
+                    : $"归属 {geo.Country} → 直连优先";
+        }
+
+        // a prefix that already failed this process does not get its old place back
+        var ordered = candidates.Distinct().OrderBy(c => IsFailed(c.Prefix) ? 1 : 0).ToList();
+        return new RoutePlan
+        {
+            Candidates = ordered,
+            Label = label,
+            Reason = reason,
+            Country = geo?.Country,
+            CountrySource = geo?.Source,
+            Probe = probe,
+        };
+    }
+
+    // ------------------------------------------------------------------ capability probe
 
     /// <summary>
     /// Tests every candidate against <paramref name="assetUrl"/> and puts the ones that really
@@ -228,7 +307,6 @@ public static class Router
         var results = await Task.WhenAll(probes.Select(p => p.task)).ConfigureAwait(false);
 
         var deliverable = new List<RouteCandidate>();
-        var elapsed = new Dictionary<string, TimeSpan>(StringComparer.OrdinalIgnoreCase);
         var fallback = new List<RouteCandidate>();
         var detail = new List<string>();
 
@@ -239,24 +317,16 @@ public static class Router
             Log.Info($"探测 {candidate.Label}: {result.Describe()}");
             detail.Add($"{candidate.Label}={result.Describe()}");
 
-            if (result.Ok && !IsFailed(candidate.Prefix))
-            {
-                deliverable.Add(candidate);
-                elapsed[candidate.Prefix] = result.Elapsed;
-            }
-            else
-            {
-                fallback.Add(candidate);
-            }
+            // The probe is a gate, not a race: a channel that cannot deliver its 256 KB is
+            // dropped behind the others, but among the ones that can, the heuristic order wins.
+            // Sorting by probe speed puts direct first whenever GitHub happens to be fast for
+            // a quarter of a megabyte — which is precisely the state that dies later
+            // (docs/06-选路失败复盘.md).
+            if (result.Ok && !IsFailed(candidate.Prefix)) deliverable.Add(candidate);
+            else fallback.Add(candidate);
         }
 
-        // a candidate that really delivered bytes goes first (fastest first); the rest keep
-        // their heuristic order behind it as a last resort
-        var ordered = deliverable
-            .OrderBy(c => elapsed[c.Prefix])
-            .Concat(fallback)
-            .Distinct()
-            .ToList();
+        var ordered = deliverable.Concat(fallback).Distinct().ToList();
         if (ordered.Count == 0) ordered = plan.Candidates.ToList();
 
         Log.Info($"下载顺序: {string.Join(" > ", ordered.Select(c => c.Label))}");
@@ -269,34 +339,87 @@ public static class Router
 
     /// <summary>
     /// Records that a candidate failed to deliver. The prefix is demoted for the rest of this
-    /// process and the caches are dropped, so the next launch starts from evidence again instead
-    /// of repeating a stale decision. (The old code had an Invalidate method nobody called.)
+    /// process and the probe cache is dropped, so the next launch starts from evidence again
+    /// instead of repeating a stale decision. (The old code had an Invalidate method nobody
+    /// called; the six-hour route cache is gone with it.)
     /// </summary>
     public static void ReportFailure(string prefix)
     {
         lock (Gate) FailedPrefixes.Add(prefix ?? "");
         var label = string.IsNullOrEmpty(prefix) ? "direct" : prefix;
-        Log.Warn($"通道失败已记录: {label}（下次启动重新探测）");
-        InvalidateCaches();
+        Log.Warn($"通道失败已记录: {label}（下次重新探测）");
+        try { if (File.Exists(ProbeCacheFile)) File.Delete(ProbeCacheFile); } catch { }
     }
 
-    public static bool IsFailed(string prefix)
+    private static bool IsFailed(string prefix)
     {
         lock (Gate) return FailedPrefixes.Contains(prefix ?? "");
     }
 
+    /// <summary>Drops every cached decision (exposed for diagnostics/tests).</summary>
     public static void InvalidateCaches()
     {
-        try { if (File.Exists(RouteCacheFile)) File.Delete(RouteCacheFile); } catch { }
         try { if (File.Exists(ProbeCacheFile)) File.Delete(ProbeCacheFile); } catch { }
+        try { if (File.Exists(GeoCacheFile)) File.Delete(GeoCacheFile); } catch { }
     }
 
-    /// <summary>Kept for callers that only know the wrapped URL.</summary>
     public static void InvalidateCache() => InvalidateCaches();
+
+    // ------------------------------------------------------------------ manifest memory
+
+    /// <summary>
+    /// The channel that last served the manifest (six hours), so a mainland machine keeps using
+    /// the mirror that worked instead of stalling on a direct attempt at every launch.
+    /// </summary>
+    public static string? LastGoodManifestPrefix(LauncherConfig cfg)
+    {
+        try
+        {
+            var cache = ReadGeoCacheFile();
+            if (cache is null) return null;
+            if (!IsFresh(cache.ManifestAt, TimeSpan.FromMinutes(Math.Max(1, cfg.GeoCacheMinutes)), DateTime.UtcNow))
+                return null;
+
+            var prefix = cache.ManifestPrefix ?? "";
+            if (prefix.Length == 0) return "";
+            return Prefixes(cfg).Any(p => Same(p, prefix)) ? prefix : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static void NoteManifestSuccess(LauncherConfig cfg, string prefix)
+    {
+        try
+        {
+            var cache = ReadGeoCacheFile() ?? NewGeoCache();
+            cache.ManifestPrefix = prefix ?? "";
+            cache.ManifestAt = DateTime.UtcNow;
+            WriteGeoCacheFile(cache);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"写清单通道缓存失败: {ex.Message}");
+        }
+    }
 
     // ------------------------------------------------------------------ helpers
 
-    private static readonly RouteCandidate Direct = new() { Prefix = "", Label = "direct" };
+    /// <summary>True when <paramref name="at"/> is inside <paramref name="ttl"/> (clock-safe).</summary>
+    public static bool IsFresh(DateTime at, TimeSpan ttl, DateTime now)
+    {
+        if (at == default) return false;
+        var age = now - at;
+        return age <= ttl; // a stamp from the future (clock change) is treated as fresh
+    }
+
+    private static string Mode(LauncherConfig cfg)
+    {
+        var mode = (cfg.AccelMode ?? "auto").Trim().ToLowerInvariant();
+        return mode is "direct" or "proxy" ? mode : "auto";
+    }
 
     private static List<string> Prefixes(LauncherConfig cfg) =>
         (cfg.AccelPrefixes ?? new List<string>())
@@ -304,11 +427,13 @@ public static class Router
         .Select(p => p.Trim())
         .ToList();
 
-    private static RouteCandidate AsCandidate(string prefix) => new()
+    private static RouteCandidate AsCandidate(string? prefix) => new()
     {
-        Prefix = prefix,
-        Label = HostOf(prefix) ?? prefix,
+        Prefix = (prefix ?? "").Trim(),
+        Label = (prefix ?? "").Trim().Length == 0 ? "direct" : HostOf(prefix) ?? prefix!.Trim(),
     };
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     private static string? HostOf(string? url) =>
         Uri.TryCreate(url ?? "", UriKind.Absolute, out var uri) ? uri.Host : url;
@@ -318,73 +443,67 @@ public static class Router
         var ordered = new List<RouteCandidate>(plan.Candidates.Count);
         foreach (var prefix in prefixes)
         {
-            var match = plan.Candidates.FirstOrDefault(
-                c => string.Equals(c.Prefix, prefix, StringComparison.OrdinalIgnoreCase));
+            var match = plan.Candidates.FirstOrDefault(c => Same(c.Prefix, prefix));
             if (match is not null && !ordered.Contains(match)) ordered.Add(match);
         }
 
         foreach (var candidate in plan.Candidates)
             if (!ordered.Contains(candidate)) ordered.Add(candidate);
 
-        // a prefix that failed this process never gets its old place back
         return ordered.OrderBy(c => IsFailed(c.Prefix) ? 1 : 0).ToList();
     }
 
-    // ------------------------------------------------------------------ route cache
+    // ------------------------------------------------------------------ geo cache
 
-    private sealed class RouteCache
+    private sealed class GeoCache
     {
         public int Version { get; set; }
         public DateTime At { get; set; }
         public string? Country { get; set; }
-        public string? CountrySource { get; set; }
-        public string Label { get; set; } = "";
-        public string Reason { get; set; } = "";
-        public List<string> Order { get; set; } = new();
+        public string? Source { get; set; }
+        public string? Detail { get; set; }
+        public string? ManifestPrefix { get; set; }
+        public DateTime ManifestAt { get; set; }
     }
 
-    private static bool TryReadRouteCache(LauncherConfig cfg, out RoutePlan plan)
+    private static GeoCache NewGeoCache() => new() { Version = GeoCacheVersion };
+
+    private static GeoCache? ReadGeoCacheFile()
     {
-        plan = new RoutePlan();
+        // the pre-v3 single-route cache is meaningless now: one bad measurement pinned the
+        // launch for six hours, which is exactly what this rewrite removes
         try
         {
-            if (!File.Exists(RouteCacheFile)) return false;
-            var cache = JsonSerializer.Deserialize<RouteCache>(File.ReadAllText(RouteCacheFile), Json);
-            if (cache is null || cache.Version != CacheVersion) return false;
-            if (DateTime.UtcNow - cache.At > TimeSpan.FromMinutes(Math.Max(1, cfg.RouteCacheMinutes))) return false;
+            if (File.Exists(LegacyRouteCacheFile)) File.Delete(LegacyRouteCacheFile);
+        }
+        catch { }
 
-            var candidates = new List<RouteCandidate>();
-            foreach (var prefix in cache.Order)
-            {
-                if (prefix.Length == 0)
-                {
-                    if (!candidates.Contains(Direct)) candidates.Add(Direct);
-                    continue;
-                }
+        if (!File.Exists(GeoCacheFile)) return null;
+        var cache = JsonSerializer.Deserialize<GeoCache>(File.ReadAllText(GeoCacheFile), Json);
+        if (cache is null || cache.Version != GeoCacheVersion) return null;
+        return cache;
+    }
 
-                var match = Prefixes(cfg)
-                    .FirstOrDefault(p => string.Equals(p, prefix, StringComparison.OrdinalIgnoreCase));
-                if (match is null) continue;
-                var candidate = AsCandidate(match);
-                if (!candidates.Contains(candidate)) candidates.Add(candidate);
-            }
+    private static void WriteGeoCacheFile(GeoCache cache)
+    {
+        Directory.CreateDirectory(Paths.StateDir);
+        cache.Version = GeoCacheVersion;
+        File.WriteAllText(GeoCacheFile, JsonSerializer.Serialize(cache, Json));
+    }
 
-            foreach (var prefix in Prefixes(cfg))
-            {
-                var candidate = AsCandidate(prefix);
-                if (!candidates.Contains(candidate)) candidates.Add(candidate);
-            }
+    private static bool TryReadGeoCache(LauncherConfig cfg, out GeoVerdict verdict, out TimeSpan age)
+    {
+        verdict = GeoVerdict.Unknown("无缓存");
+        age = TimeSpan.Zero;
+        try
+        {
+            var cache = ReadGeoCacheFile();
+            if (cache is null || string.IsNullOrEmpty(cache.Country)) return false;
+            age = DateTime.UtcNow - cache.At;
+            if (!IsFresh(cache.At, TimeSpan.FromMinutes(Math.Max(1, cfg.GeoCacheMinutes)), DateTime.UtcNow))
+                return false;
 
-            if (!candidates.Contains(Direct)) candidates.Add(Direct);
-
-            plan = new RoutePlan
-            {
-                Candidates = candidates.OrderBy(c => IsFailed(c.Prefix) ? 1 : 0).ToList(),
-                Label = cache.Label,
-                Reason = cache.Reason,
-                Country = cache.Country,
-                CountrySource = cache.CountrySource,
-            };
+            verdict = new GeoVerdict(cache.Country, cache.Source, cache.Detail ?? "");
             return true;
         }
         catch
@@ -393,26 +512,20 @@ public static class Router
         }
     }
 
-    private static void WriteRouteCache(RoutePlan plan)
+    private static void WriteGeoCache(LauncherConfig cfg, GeoVerdict verdict, bool keepManifestHint)
     {
         try
         {
-            Directory.CreateDirectory(Paths.StateDir);
-            var payload = new RouteCache
-            {
-                Version = CacheVersion,
-                At = DateTime.UtcNow,
-                Country = plan.Country,
-                CountrySource = plan.CountrySource,
-                Label = plan.Label,
-                Reason = plan.Reason,
-                Order = plan.Candidates.Select(c => c.Prefix).ToList(),
-            };
-            File.WriteAllText(RouteCacheFile, JsonSerializer.Serialize(payload, Json));
+            var cache = keepManifestHint ? ReadGeoCacheFile() ?? NewGeoCache() : NewGeoCache();
+            cache.At = DateTime.UtcNow;
+            cache.Country = verdict.Country;
+            cache.Source = verdict.Source;
+            cache.Detail = verdict.Detail;
+            WriteGeoCacheFile(cache);
         }
         catch (Exception ex)
         {
-            Log.Warn($"写 route 缓存失败: {ex.Message}");
+            Log.Warn($"写归属缓存失败: {ex.Message}");
         }
     }
 
@@ -438,7 +551,8 @@ public static class Router
             var all = JsonSerializer.Deserialize<Dictionary<string, ProbeCacheEntry>>(
                 File.ReadAllText(ProbeCacheFile), Json);
             if (all is null || !all.TryGetValue(assetUrl, out var entry)) return false;
-            if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(Math.Max(1, cfg.RouteCacheMinutes))) return false;
+            if (!IsFresh(entry.At, TimeSpan.FromMinutes(Math.Max(1, cfg.ProbeCacheMinutes)), DateTime.UtcNow))
+                return false;
 
             // a result measured with different probe parameters is not comparable: ignore it
             if (entry.Bytes != Math.Clamp(cfg.ProbeBytes, 1024, 1 << 20) ||

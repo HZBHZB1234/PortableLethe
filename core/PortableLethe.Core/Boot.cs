@@ -20,7 +20,7 @@ public static class Boot
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(15));
         try
         {
-            RunAsync(cfg, cts.Token).GetAwaiter().GetResult();
+            RunPipeline(cfg, cts.Token);
             Log.Info("========== 启动前流程完成 ==========");
         }
         catch (OperationCanceledException)
@@ -39,15 +39,15 @@ public static class Boot
         }
     }
 
-    private static async Task RunAsync(LauncherConfig cfg, CancellationToken ct)
+    private static void RunPipeline(LauncherConfig cfg, CancellationToken ct)
     {
-        var plan = await Router.ResolveAsync(cfg, ct).ConfigureAwait(false);
-        Log.Info($"下载通道: {plan.Label}");
-        if (plan.Reason.Length > 0) Log.Info($"选路依据: {plan.Reason}");
-
+        /* No route resolution here on purpose. The manifest is a couple hundred bytes and most
+         * launches need no update, so the egress lookup and the capability probing happen inside
+         * ServerUpdater.Ensure only when an update is really going to be downloaded. A normal
+         * launch therefore costs one request and no probing at all. */
         var runtimeDir = RuntimeInstaller.Ensure(cfg, ct);
 
-        var server = ServerUpdater.Ensure(cfg, plan, ct);
+        var server = ServerUpdater.Ensure(cfg, ct);
         if (server is null)
         {
             /* Refusing here is deliberate. The old code logged one line and carried on, which
