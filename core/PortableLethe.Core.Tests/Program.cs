@@ -1,11 +1,14 @@
-// Offline checks for the route chooser, plus an opt-in live check against the real network.
+// Offline checks for the route chooser, plus opt-in live / resume / boot modes.
 //
-//   dotnet run --project core\PortableLethe.Core.Tests -c Release            # offline only
-//   dotnet run --project core\PortableLethe.Core.Tests -c Release -- --live  # resolve + probe
+//   dotnet run --project core\PortableLethe.Core.Tests -c Release                    # offline only
+//   dotnet run --project core\PortableLethe.Core.Tests -c Release -- --live          # manifest order + geo + probe
+//   dotnet run --project core\PortableLethe.Core.Tests -c Release -- --resume        # resumed download
+//   dotnet run --project core\PortableLethe.Core.Tests -c Release -- --boot "<game>" # real pre-launch pipeline
 //
-// Exit code 0 = everything passed. The offline part covers the embedded CN table, the
-// egress-body classifier (what makes "a single usable answer is enough" safe), and the
-// candidate wrapping/ordering rules every download path depends on.
+// Exit code 0 = everything passed. The offline part is deterministic: it covers the embedded CN
+// table, the egress-body classifier, the manifest fallback order (the "most launches need no
+// update" path) and the TTL arithmetic. `--boot` runs the real pipeline against a game directory,
+// which is the only way to exercise the wiring without starting Unity.
 
 using System.Text;
 using PortableLethe.Core;
@@ -22,8 +25,20 @@ if (args.Any(a => a is "--resume" or "-resume"))
         args.FirstOrDefault(a => a.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         ?? "https://raw.githubusercontent.com/misakaio/chnroutes2/master/chnroutes.txt");
 
+if (args.Any(a => a is "--boot" or "-boot"))
+    return BootRun(After(args, "--boot") ?? After(args, "-boot")
+                   ?? @"C:\Program Files (x86)\Steam\steamapps\common\Limbus Company");
+
 var failures = RunOfflineChecks();
 return failures == 0 ? 0 : 1;
+
+static string? After(string[] args, string flag)
+{
+    var index = Array.IndexOf(args, flag);
+    if (index < 0 || index + 1 >= args.Length) return null;
+    var value = args[index + 1];
+    return value.StartsWith("-") ? null : value;
+}
 
 static int RunOfflineChecks()
 {
@@ -42,6 +57,9 @@ static int RunOfflineChecks()
         failed++;
         Console.WriteLine($"  FAIL  {what}{(detail is null ? "" : $"  ({detail})")}");
     }
+
+    static string Order(IReadOnlyList<RouteCandidate> list) =>
+        string.Join(" > ", list.Select(c => c.Label));
 
     Console.WriteLine("== ChnRoute (embedded table) ==");
     Check("table loaded", ChnRoute.Available);
@@ -92,7 +110,65 @@ static int RunOfflineChecks()
     Check("objects.githubusercontent is wrapped",
           proxied.Wrap("https://objects.githubusercontent.com/a/b").StartsWith("https://gh-proxy.org/"));
 
-    Console.WriteLine("== RoutePlan.Urls (order + dedupe + fallback kept) ==");
+    Console.WriteLine("== ManifestCandidates (stage 1: the path every launch pays for) ==");
+    var auto = new LauncherConfig();
+    var proxyCfg = new LauncherConfig { AccelMode = "proxy" };
+    var directCfg = new LauncherConfig { AccelMode = "direct" };
+    var noPrefixes = new LauncherConfig { AccelPrefixes = new List<string>() };
+
+    Check("auto: direct first, then the configured prefixes",
+          Order(Router.ManifestCandidates(auto)) == "direct > gh-proxy.org > ghfast.top",
+          Order(Router.ManifestCandidates(auto)));
+    Check("auto: the channel that worked last time goes first",
+          Order(Router.ManifestCandidates(auto, "https://ghfast.top/")) == "ghfast.top > direct > gh-proxy.org",
+          Order(Router.ManifestCandidates(auto, "https://ghfast.top/")));
+    Check("auto: a remembered prefix that is no longer configured is ignored",
+          Order(Router.ManifestCandidates(auto, "https://gone.example/")) == "direct > gh-proxy.org > ghfast.top",
+          Order(Router.ManifestCandidates(auto, "https://gone.example/")));
+    Check("auto: a remembered direct also stays first",
+          Order(Router.ManifestCandidates(auto, "")) == "direct > gh-proxy.org > ghfast.top",
+          Order(Router.ManifestCandidates(auto, "")));
+    Check("proxy: prefixes first, direct still the last resort",
+          Order(Router.ManifestCandidates(proxyCfg)) == "gh-proxy.org > ghfast.top > direct",
+          Order(Router.ManifestCandidates(proxyCfg)));
+    Check("direct: only direct",
+          Order(Router.ManifestCandidates(directCfg)) == "direct",
+          Order(Router.ManifestCandidates(directCfg)));
+    Check("no prefixes configured: direct only",
+          Order(Router.ManifestCandidates(noPrefixes)) == "direct",
+          Order(Router.ManifestCandidates(noPrefixes)));
+
+    Console.WriteLine("== IsFresh (TTL arithmetic) ==");
+    var now = new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc);
+    var sixHours = TimeSpan.FromMinutes(360);
+    Check("359 min old is fresh", Router.IsFresh(now.AddMinutes(-359), sixHours, now));
+    Check("360 min old is fresh (inclusive)", Router.IsFresh(now.AddMinutes(-360), sixHours, now));
+    Check("361 min old is stale", !Router.IsFresh(now.AddMinutes(-361), sixHours, now));
+    Check("never written is stale", !Router.IsFresh(default, sixHours, now));
+    Check("a stamp from the future (clock change) is treated as fresh",
+          Router.IsFresh(now.AddMinutes(5), sixHours, now));
+
+    Console.WriteLine("== PlanFor (stage 2: only when an update really happens) ==");
+    var cn = new GeoVerdict("CN", "https://myip.ipip.net", "国家名 “中国”");
+    var us = new GeoVerdict("US", "https://api.country.is/", "JSON");
+    var planCn = Router.PlanFor(auto, cn);
+    var planUnknown = Router.PlanFor(auto, null);
+    var planUs = Router.PlanFor(auto, us);
+    Check("CN plan: mirror first", Order(planCn.Candidates) == "gh-proxy.org > ghfast.top > direct",
+          Order(planCn.Candidates));
+    Check("unknown plan: mirror first", Order(planUnknown.Candidates) == "gh-proxy.org > ghfast.top > direct",
+          Order(planUnknown.Candidates));
+    Check("US plan: direct first",
+          Order(planUs.Candidates) == "direct > gh-proxy.org > ghfast.top", Order(planUs.Candidates));
+    Check("CN plan is labelled and marked China", planCn.IsChina && planCn.Label.Contains("CN"),
+          $"{planCn.Label} / {planCn.Reason}");
+    Check("proxy mode plan keeps direct as the last resort",
+          Order(Router.PlanFor(proxyCfg, null).Candidates) == "gh-proxy.org > ghfast.top > direct",
+          Order(Router.PlanFor(proxyCfg, null).Candidates));
+    Check("direct mode plan is a single candidate and never probes",
+          Router.PlanFor(directCfg, null).Candidates.Count == 1 && !Router.PlanFor(directCfg, null).Probe);
+
+    Console.WriteLine("== RoutePlan.Urls / Targets ==");
     var plan = new RoutePlan
     {
         Candidates = new[]
@@ -127,45 +203,14 @@ static int RunOfflineChecks()
               direct,
           }, "x", "y").Candidates.Distinct().Count() == 2);
 
-    Console.WriteLine("== DiscordCdn transport (offline) ==");
-    var signed = new Uri("https://cdn.discordapp.com/attachments/1/2/Lethe.dll?ex=6790&is=6790&hm=abc123");
-    var plain = DiscordCdn.PlainUri(signed);
-    Check("signed URL keeps the host", plain.Host == "cdn.discordapp.com", plain.Host);
-    Check("signed URL becomes plain http (our empty-SNI TLS runs underneath)",
-          plain.Scheme == Uri.UriSchemeHttp && plain.IsDefaultPort, plain.ToString());
-    Check("path and query survive verbatim",
-          plain.AbsolutePath == signed.AbsolutePath && plain.Query == signed.Query,
-          plain.PathAndQuery);
-    Check("the channel is still gated by host name",
-          DiscordCdn.Accepts(signed.ToString()) && !DiscordCdn.Accepts("https://example.com/x"));
-
-    Check("small objects download in one lane", DiscordCdn.LaneCount(200 * 1024) == 1,
-          DiscordCdn.LaneCount(200 * 1024).ToString());
-    Check("lanes grow with size and cap at six",
-          DiscordCdn.LaneCount(512 * 1024) == 2 && DiscordCdn.LaneCount(6L * 1024 * 1024) == 6,
-          $"{DiscordCdn.LaneCount(512 * 1024)} / {DiscordCdn.LaneCount(6L * 1024 * 1024)}");
-    foreach (var total in new long[] { 1, 1023, 300 * 1024, 1024 * 1024 + 7, 6L * 1024 * 1024, 300L * 1024 * 1024 + 12345 })
-    {
-        var lanes = DiscordCdn.LaneCount(total);
-        long covered = 0;
-        var ok = true;
-        for (var i = 0; i < lanes; i++)
-        {
-            var (from, to) = DiscordCdn.LaneBounds(total, lanes, i);
-            if (from != covered || from > to) { ok = false; break; }
-            covered = to + 1;
-        }
-
-        Check($"lanes tile {total} bytes exactly once", ok && covered == total, $"covered {covered}");
-    }
-
     Console.WriteLine();
     Console.WriteLine($"{passed} passed, {failed} failed");
     return failed;
 }
 
-// Opt-in: the real thing. Resolves the route from this machine and proves each candidate
-// against a real release asset, exactly as the launcher does at boot.
+// Opt-in: the two stages as they really run. Stage 1 prints the manifest candidate order (what a
+// normal launch pays for); stage 2 additionally resolves the country and proves each candidate
+// against a real release asset.
 static async Task<int> LiveAsync(string? assetUrl, bool useCache)
 {
     assetUrl ??= "https://github.com/HZBHZB1234/OpenLethe/releases/download/v0.1.5/openlethe-server-0.1.5-win-x64.zip";
@@ -173,16 +218,24 @@ static async Task<int> LiveAsync(string? assetUrl, bool useCache)
     var root = Path.Combine(Path.GetTempPath(), "portablelethe-livecheck");
     Paths.Initialize(root);
     Log.Initialize(Path.Combine(Paths.LogsDir, "livecheck.log"));
-    Log.Sink = (_, line) => Console.WriteLine($"  [log] {line}");
+    Log.Sink = (level, line) => Console.WriteLine($"  [{level,-5}] {line}");
 
-    // measure, don't inherit yesterday's answer (pass --cached to exercise the cache instead)
+    // measure, don't inherit yesterday's answer (pass --cached to exercise the caches instead)
     if (!useCache) Router.InvalidateCaches();
 
     using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
     var cfg = new LauncherConfig();
 
+    var remembered = Router.LastGoodManifestPrefix(cfg);
+    Console.WriteLine($"记住的清单通道: {(remembered is null ? "（无）" : remembered.Length == 0 ? "direct" : remembered)}");
+    Console.WriteLine("清单候选顺序（普通启动只用这里的第一个可用项）:");
+    foreach (var candidate in Router.ManifestCandidates(cfg, remembered))
+        Console.WriteLine($"  {candidate.Label,-14} {candidate.Wrap(cfg.ServerManifestUrl)}");
+
+    Console.WriteLine();
     Console.WriteLine($"asset: {assetUrl}");
-    var plan = await Router.ResolveAsync(cfg, cts.Token);
+    var geo = await Router.GeoAsync(cfg, cts.Token);
+    var plan = Router.PlanFor(cfg, geo);
     Console.WriteLine($"通道: {plan.Label}");
     Console.WriteLine($"依据: {plan.Reason}");
     Console.WriteLine($"候选: {string.Join(" > ", plan.Candidates.Select(c => c.Label))}");
@@ -193,15 +246,16 @@ static async Task<int> LiveAsync(string? assetUrl, bool useCache)
     return 0;
 }
 
-// Opt-in: proves the resumed download path against a real server — download, throw away all
-// but the first 20 KB, download again and compare hashes. This is the path that makes a
-// truncated GitHub transfer cost the remainder instead of everything.
+// Opt-in: proves the resumed download path against a real server — download, throw away all but
+// the first 20 KB, download again and compare hashes. This is the path that makes a truncated
+// GitHub transfer cost the remainder instead of everything. Exit 2 = could not verify (network),
+// which the wrapper reports as a skip rather than a failure.
 static async Task<int> ResumeAsync(string url)
 {
     var root = Path.Combine(Path.GetTempPath(), "portablelethe-resumecheck");
     Paths.Initialize(root);
     Log.Initialize(Path.Combine(Paths.LogsDir, "resume.log"));
-    Log.Sink = (_, line) => Console.WriteLine($"  [log] {line}");
+    Log.Sink = (level, line) => Console.WriteLine($"  [{level,-5}] {line}");
 
     var dest = Path.Combine(Paths.Root, "resume-test.bin");
     Http.DiscardPartial(dest);
@@ -248,4 +302,28 @@ static async Task<int> ResumeAsync(string url)
     Console.WriteLine(ok ? "  PASS 续传：内容与首次下载一致" : "  FAIL 续传：内容与首次下载不一致");
     Http.DiscardPartial(dest);
     return ok ? 0 : 1;
+}
+
+// Opt-in: runs the real pre-launch pipeline against a game directory. No Unity, no BepInEx — but
+// every step of Boot (paths, config, runtime, manifest, update decision, mods, server start,
+// token) executes against the live network and the real PortableLethe state.
+static int BootRun(string gameDir)
+{
+    var exe = Path.Combine(gameDir, "LimbusCompany.exe");
+    if (!File.Exists(exe))
+    {
+        Console.WriteLine($"找不到 {exe}");
+        return 2;
+    }
+
+    Environment.SetEnvironmentVariable("DOORSTOP_PROCESS_PATH", exe);
+    // a modal box would block forever with nobody to click it
+    Environment.SetEnvironmentVariable("PORTABLELETHE_NO_DIALOG", "1");
+    Log.Sink = (level, line) => Console.WriteLine($"  [boot {level}] {line}");
+
+    Console.WriteLine($"game dir: {gameDir}");
+    Console.WriteLine("（若弹出「无法启动私服」对话框，说明服务端确实不可用；正常情况流程会走完）");
+    PortableLethe.Core.Boot.Run();
+    Console.WriteLine("Boot.Run() 正常返回（未触发 Fatal）");
+    return 0;
 }

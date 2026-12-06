@@ -118,11 +118,25 @@ public sealed class LauncherConfig
     public int ProbeDeadlineSeconds { get; set; } = 8;
 
     /// <summary>
-    /// How long a resolved route (and a probe result for a given asset) is reused. Deliberately
-    /// short: the previous 6-hour cache turned one unlucky measurement into a whole afternoon of
-    /// failed launches. Any download failure wipes it immediately anyway.
+    /// How long the egress-country lookup is reused. Six hours: the answer only orders
+    /// candidates, it changes rarely, and it is fetched lazily — only when a download is really
+    /// going to happen (see Router). The same window covers the "which channel served the
+    /// manifest last time" memory, so a mainland machine stops paying a direct-connection stall
+    /// on every launch.
     /// </summary>
-    public int RouteCacheMinutes { get; set; } = 30;
+    public int GeoCacheMinutes { get; set; } = 360;
+
+    /// <summary>
+    /// How long a capability-probe result for a given asset is reused. Short on purpose: it is
+    /// evidence about the current network, and any download failure wipes it anyway.
+    /// </summary>
+    public int ProbeCacheMinutes { get; set; } = 30;
+
+    /// <summary>
+    /// Per-attempt budget for the (tiny) server manifest. 8 s because a blackholed connection
+    /// still has to time out before the next candidate gets its turn.
+    /// </summary>
+    public int ManifestAttemptSeconds { get; set; } = 8;
 
     /// <summary>ASP.NET Core runtime used by the server (framework-dependent publish).</summary>
     public string RuntimeVersion { get; set; } = "9.0.11";
