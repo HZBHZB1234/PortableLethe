@@ -23,7 +23,10 @@ param(
     # -> restart clean" branch. Point it at the real package
     #   -ResumeUrl https://gh-proxy.org/https://github.com/HZBHZB1234/OpenLethe/releases/download/v0.1.5/openlethe-server-0.1.5-win-x64.zip
     # to exercise the "206 resume" branch instead (slow: that file is 17 MB).
-    [string]$ResumeUrl = "https://raw.githubusercontent.com/misakaio/chnroutes2/master/chnroutes.txt"
+    [string]$ResumeUrl = "https://raw.githubusercontent.com/misakaio/chnroutes2/master/chnroutes.txt",
+    # Optional: run the real pre-launch pipeline against an installed game (no Unity). Verifies the
+    # "1 manifest request, no egress probe, server starts" steady state end to end.
+    [string]$Boot
 )
 
 $ErrorActionPreference = "Continue"
@@ -53,8 +56,8 @@ function Step([string]$name, [string[]]$runArgs) {
 Step "offline checks (no network)" @()
 
 if (-not $SkipLive) {
-    if ($Asset) { Step "live route resolve + capability probe" @("--live", $Asset) }
-    else { Step "live route resolve + capability probe" @("--live") }
+    if ($Asset) { Step "live manifest order + egress + capability probe" @("--live", $Asset) }
+    else { Step "live manifest order + egress + capability probe" @("--live") }
 }
 
 if (-not $SkipResume) {
@@ -63,6 +66,12 @@ if (-not $SkipResume) {
     # (range refused -> clean restart); the release-asset host answers 206, raw.githubusercontent
     # answers 416.
     Step "resumed download" @("--resume", $ResumeUrl)
+}
+
+if ($Boot) {
+    # the real pipeline, no Unity: expects ONE manifest request, NO egress probe (nothing to
+    # update), three 304 mods and a healthy server on the loopback port
+    Step "real pre-launch pipeline (--boot)" @("--boot", $Boot)
 }
 
 Pop-Location
