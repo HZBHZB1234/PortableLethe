@@ -107,16 +107,17 @@ public static class ServerRunner
     public static string BaseUrl(int port) => $"http://127.0.0.1:{port}";
 
     /// <summary>
-    /// Account data lives here - outside `server/&lt;version&gt;/` - so a server package update cannot
-    /// take it with it. The updater deletes every other version directory, which is exactly what
-    /// used to wipe the account (and make the tutorial start over) on every update.
+    /// Account data lives here - outside <c>server\</c> - so a server package update cannot take
+    /// it with it. Older builds kept it inside the (now gone) version directory, which is what
+    /// used to wipe the account - and make the tutorial start over - on every update.
     /// </summary>
     public static string SharedDatabasePath => Path.Combine(Paths.Root, "data", "openlethe.db");
 
     /// <summary>
-    /// One-time move of an account database left behind by an older build, which kept it inside
-    /// the versioned server directory. The newest legacy copy wins; WAL/SHM must travel with it,
-    /// or SQLite would replay a truncated log against a different file.
+    /// One-time move of an account database left behind by an older build, which kept it next to
+    /// the server binary (<c>server\&lt;version&gt;\data\openlethe.db</c>, or <c>server\data\</c>
+    /// after the flat layout). The newest copy wins; WAL/SHM must travel with it, or SQLite would
+    /// replay a truncated log against a different file.
     /// </summary>
     public static void MigrateSharedDatabase()
     {
@@ -125,8 +126,13 @@ public static class ServerRunner
             var shared = SharedDatabasePath;
             if (File.Exists(shared) || !Directory.Exists(Paths.ServerDir)) return;
 
-            var legacy = Directory.GetDirectories(Paths.ServerDir)
-                .Select(dir => Path.Combine(dir, "data", "openlethe.db"))
+            // server\data\ (flat layout leftovers) first, then every legacy version directory.
+            var candidates = new List<string> { Path.Combine(Paths.ServerDir, "data", "openlethe.db") };
+            candidates.AddRange(Directory.GetDirectories(Paths.ServerDir)
+                .Where(dir => !Path.GetFileName(dir).StartsWith(".", StringComparison.Ordinal))
+                .Select(dir => Path.Combine(dir, "data", "openlethe.db")));
+
+            var legacy = candidates
                 .Where(File.Exists)
                 .OrderByDescending(File.GetLastWriteTimeUtc)
                 .FirstOrDefault();
@@ -140,7 +146,7 @@ public static class ServerRunner
                     File.Copy(legacy + suffix, shared + suffix, overwrite: true);
             }
 
-            Log.Info($"账号数据库已迁移到 {shared}（原本在服务端版本目录里）");
+            Log.Info($"账号数据库已迁移到 {shared}（原本在服务端目录里）");
         }
         catch (Exception ex)
         {

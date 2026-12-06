@@ -57,7 +57,7 @@ public static class Boot
                 "服务端没有就绪：本机没有可用版本，而且所有下载通道都没能取到服务端包。\n\n" +
                 "怎么办：\n" +
                 "1) 打开右上「设置」，把「加速模式」改成「强制加速」，再启动一次；\n" +
-                $"2) 或者手动把服务端包解压到：\n   {Paths.ServerDir}\\<版本>\\\n" +
+                $"2) 或者手动把服务端包解压到：\n   {Paths.ServerDir}\\\n" +
                 "3) 详细原因（每个通道卡在哪一步）见日志：\n" +
                 $"   {Path.Combine(Paths.LogsDir, "boot.log")}");
         }
