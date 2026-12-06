@@ -44,9 +44,43 @@ if ($leaks) {
 # UnityData), so the package carries the notices next to it, exactly like the framework pack does.
 Copy-Item (Join-Path $here "..\THIRD-PARTY-NOTICES.md") (Join-Path $publish "THIRD-PARTY-NOTICES.md") -Force
 
+# The plugin folder is part of the package and of the install procedure: mods are dropped in
+# there and the framework's in-place update keeps it. The README the web project publishes is
+# not decoration - Compress-Archive drops directories that hold no files, so without it
+# plugins/ would not exist after the zip round-trip.
+$plugins = Join-Path $publish "plugins"
+New-Item -ItemType Directory -Force -Path $plugins | Out-Null
+$pluginsReadme = Join-Path $plugins "README.txt"
+if (-not (Test-Path $pluginsReadme)) {
+    throw "package is missing plugins\README.txt (the CopyToPublishDirectory item in OpenLethe.Server.csproj is broken)"
+}
+
+# Version marker inside the package. The framework reads it when state\server.json is missing,
+# so a server unzipped by hand is still adopted - and updated by the manifest - instead of being
+# treated as "nothing installed" and downloaded again.
+$versionMarker = [ordered]@{
+    version = $Version
+    entry = "OpenLethe.Server.exe"
+    builtUtc = (Get-Date).ToUniversalTime().ToString("o")
+}
+$versionFile = Join-Path $publish "server-version.json"
+[System.IO.File]::WriteAllText($versionFile, ($versionMarker | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+
 $zip = Join-Path $OutDir ("openlethe-server-{0}-win-x64.zip" -f $Version)
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path (Join-Path $publish "*") -DestinationPath $zip -CompressionLevel Optimal
+
+# Prove the archive carries what the update path and the plugin story depend on. A silently
+# empty plugins/ or a missing marker only shows up on a player's machine otherwise.
+# Windows PowerShell 5.1 writes entry names with backslashes, PowerShell 7 with forward
+# slashes: normalise before comparing, the framework extracts either.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+try { $entries = @($archive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }) }
+finally { $archive.Dispose() }
+foreach ($required in @("OpenLethe.Server.exe", "server-version.json", "plugins/README.txt")) {
+    if ($entries -notcontains $required) { throw "package $zip is missing $required" }
+}
 
 $sha = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 if (-not $ReleaseBaseUrl) {
