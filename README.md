@@ -96,10 +96,12 @@ powershell -File packaging\release.ps1 -Version 0.1.5 -PackVersion 0.1.8 ^
 | `ServerManifestUrl` | 服务端清单（我们的 OpenLethe Release） |
 | `ServerUpdateMode` | `on`（默认）/`off`：是否从清单更新服务端。`on` 也**只升不降**（清单版本不高于本机就不动）；`off` 完全不联网，只用已装版本 |
 | `ModsBaseUrl` / `Mods` | 从 Lethe 云同步的少量常用模组 |
-| `AccelMode` / `AccelPrefixes` | `auto`（按出口归属排序 + 能力探测）/`proxy`（强制先走前缀）/`direct`（完全不加速） |
+| `AccelMode` / `AccelPrefixes` | `auto`（清单直连→前缀，下载时按归属 + 能力探测排候选）/`proxy`（前缀优先，直连兜底）/`direct`（完全不加速） |
 | `GeoEndpoints` / `GeoTimeoutSeconds` | 出口归属探测端点（国内 + 境外混编，并发，**单个可用答案即结论**）与单源预算 |
 | `ProbeBytes` / `ProbeDeadlineSeconds` | 能力探测：对**真实 release 资产**拉多少字节、允许多久（默认 256 KB / 8 s） |
-| `RouteCacheMinutes` | 选路与探测结果缓存时长（默认 30 分钟；任何下载失败立刻作废） |
+| `GeoCacheMinutes` | 归属结果 + 「上次可用清单通道」的记忆时长（默认 360 分钟；只在真要更新时才探测） |
+| `ProbeCacheMinutes` | 单资产能力探测结果缓存（默认 30 分钟；任何下载失败立刻作废） |
+| `ManifestAttemptSeconds` | 服务端清单**单次**尝试上限（默认 8 s，之后换下一个候选） |
 | `RuntimeVersion` / `RuntimeUrls` | 服务端用的 ASP.NET Core 运行时来源 |
 | `HealthTimeoutSeconds` / `SkipServerStart` | 起服等待与调试开关 |
 | `FrameworkManifestUrl` | 启动器自更新清单（`releases/latest/download/framework-manifest.json`） |
