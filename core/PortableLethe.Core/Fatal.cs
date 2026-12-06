@@ -22,13 +22,20 @@ public static class Fatal
     {
         Log.Error(message);
 
-        try
+        /* A modal box is right for a player and wrong for anything automated: it blocks the
+         * process forever with nobody to click it. tests/CI set this to keep the exit code. */
+        var headless = Environment.GetEnvironmentVariable("PORTABLELETHE_NO_DIALOG") == "1"
+                       || Environment.GetEnvironmentVariable("LIMBUS_NO_DIALOG") == "1";
+        if (!headless)
         {
-            MessageBox(IntPtr.Zero, message, title, MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
-        }
-        catch (Exception ex)
-        {
-            Log.Warn($"弹窗失败: {ex.Message}");
+            try
+            {
+                MessageBox(IntPtr.Zero, message, title, MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"弹窗失败: {ex.Message}");
+            }
         }
 
         Environment.Exit(exitCode);

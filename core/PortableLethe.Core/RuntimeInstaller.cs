@@ -46,11 +46,25 @@ public static class RuntimeInstaller
         return null;
     }
 
+    /// <summary>
+    /// True only when the tree can actually launch a framework-dependent app: the host, the
+    /// runtime and the ASP.NET Core shared framework all present at the pinned version. A marker
+    /// plus <c>dotnet.exe</c> is not enough — a half-extracted tree looked "installed" and the
+    /// server then died with "you must install .NET" (0x80008096) while the framework sat in the
+    /// system install at a different major.
+    /// </summary>
     private static bool IsInstalled(string version)
     {
         try
         {
             if (!File.Exists(Path.Combine(Paths.RuntimeDir, "dotnet.exe"))) return false;
+            if (!File.Exists(Path.Combine(Paths.RuntimeDir, "host", "fxr", version, "hostfxr.dll")))
+                return false;
+            if (!File.Exists(Path.Combine(Paths.RuntimeDir, "shared", "Microsoft.NETCore.App", version,
+                                          "hostpolicy.dll")))
+                return false;
+            if (!Directory.Exists(Path.Combine(Paths.RuntimeDir, "shared", "Microsoft.AspNetCore.App", version)))
+                return false;
             return File.Exists(MarkerFile) &&
                    File.ReadAllText(MarkerFile).Trim() == version;
         }
