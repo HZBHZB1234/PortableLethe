@@ -78,7 +78,15 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
 try { $entries = @($archive.Entries | ForEach-Object { $_.FullName -replace '\\', '/' }) }
 finally { $archive.Dispose() }
-foreach ($required in @("OpenLethe.Server.exe", "server-version.json", "plugins/README.txt")) {
+foreach ($required in @(
+        "OpenLethe.Server.exe",
+        "server-version.json",
+        "plugins/README.txt",
+        # The save-editor page is served straight out of wwwroot; a publish that drops it ships a
+        # server whose /dashboard answers 503, which is only visible on a player's machine.
+        "wwwroot/dashboard/index.html",
+        "wwwroot/dashboard/assets/app.js",
+        "wwwroot/dashboard/assets/app.css")) {
     if ($entries -notcontains $required) { throw "package $zip is missing $required" }
 }
 
