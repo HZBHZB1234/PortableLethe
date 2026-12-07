@@ -42,12 +42,19 @@ internal static class RedirectLog
 ///   API / CDN        -> the local server: API paths verbatim, assets under /portablelethe/aa
 ///   anything else    -> aborted (launcher.json: BlockUnknownHosts), so the game never reaches
 ///                       third-party services on its own
+///
+/// It also answers a question the URL rewriting cannot reach: the client treats
+/// <c>Application.internetReachability == NotReachable</c> as a hard failure while checking the
+/// text/audio patch manifests, before it sends anything. A private-server launch only needs this
+/// machine, so that property is fixed at "local area network" (launcher.json:
+/// ForceLocalReachability, default on) - otherwise a machine with its network interface down
+/// cannot reach the title screen no matter what the local server answers.
 /// </summary>
 [BepInPlugin(Guid, "PortableLethe Redirect", Version)]
 public sealed class RedirectPlugin : BasePlugin
 {
     public const string Guid = "portablelethe.redirect";
-    public const string Version = "0.2.1";
+    public const string Version = "0.3.0";
 
     private static Harmony _harmony;
 
@@ -64,12 +71,18 @@ public sealed class RedirectPlugin : BasePlugin
         // Lethe fetches its CDN password over HttpClient, so the SendWebRequest prefix above
         // never sees it - this is the only remaining request that would leave the machine.
         LetheCdnPasswordPatch.TryApply(_harmony);
+
+        // The reachability question is asked before any request exists, so it cannot be
+        // redirected: it has to be answered.
+        if (PluginConfig.ForceLocalReachability) ReachabilityPatch.TryApply(_harmony);
+
         AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
 
         RedirectLog.Info($"[redirect] 就绪：游戏请求留在本机 http://127.0.0.1:{port}"
                     + $"（客户端版本 {GameVersion.Text}，"
                     + $"其它外网请求：{(UrlPatch.BlockUnknownHosts ? "阻断" : "放行")}，"
-                    + $"资源代理：{(UrlPatch.AssetBundleProxy ? "开" : "关")}）");
+                    + $"资源代理：{(UrlPatch.AssetBundleProxy ? "开" : "关")}，"
+                    + $"网络可达性：{(PluginConfig.ForceLocalReachability ? "固定为局域网" : "跟随系统")}）");
     }
 
     /// <summary>Lethe is downloaded at runtime, so it can also appear after this plugin loads.</summary>
@@ -92,6 +105,7 @@ internal static class LetheCdnPasswordPatch
 
     private static bool _applied;
     private static bool _reported;
+    private static bool _missingReported;
 
     internal static void TryApply(Harmony harmony)
     {
@@ -102,11 +116,19 @@ internal static class LetheCdnPasswordPatch
             // The shipped Lethe.dll is a merged assembly ("Merged"), so it is found by the type it
             // declares rather than by file name; AccessTools does the assembly scan (and caches it).
             var type = AccessTools.TypeByName("Lethe.Patches.Http");
+            if (type is null) return; // Lethe may load after us: the AssemblyLoad hook retries
 
-            var target = type?.GetMethod("GetCdnPassword",
+            var target = type.GetMethod("GetCdnPassword",
                 System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
                 System.Reflection.BindingFlags.Static);
-            if (target is null) return;
+            if (target is null)
+            {
+                if (_missingReported) return;
+                _missingReported = true;
+                RedirectLog.Warning("[redirect] Lethe.Patches.Http 里没有 GetCdnPassword："
+                    + "断网时 Lethe 可能对每个请求同步等待外网并抛异常（换 Lethe 版本后请复查这里）");
+                return;
+            }
 
             var prefix = typeof(LetheCdnPasswordPatch).GetMethod(nameof(Prefix),
                 System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
@@ -128,6 +150,65 @@ internal static class LetheCdnPasswordPatch
     {
         __result = KnownValue;
         return false;
+    }
+}
+
+/// <summary>
+/// Answers <c>Application.internetReachability</c> with "local area network" for a private-server
+/// launch.
+///
+/// Why this cannot be solved by redirecting a URL: the client's text/audio patch flow
+/// (TextAssetPatchManager) checks reachability *before* it sends anything, and treats
+/// NotReachable as a failed check with a popup that has no cancel button - the "network is
+/// unstable" screen. A machine with its network interface down therefore never reaches the login
+/// scene, even though every request it would make is answered by 127.0.0.1. Reporting the local
+/// area network is the truthful answer for this launch: the machine is reachable, just not the
+/// internet.
+///
+/// Off means the client's own answer is left alone (launcher.json: ForceLocalReachability).
+/// </summary>
+internal static class ReachabilityPatch
+{
+    private static bool _reported;
+
+    internal static void TryApply(Harmony harmony)
+    {
+        try
+        {
+            // `Application` is Unity's, i.e. part of the IL2CPP game assembly: patch the getter
+            // rather than each of the client's check sites, which live inside coroutine state
+            // machines and would have to be found one by one.
+            var target = AccessTools.Method(typeof(UnityEngine.Application), "get_internetReachability");
+            if (target is null)
+            {
+                Report("客户端没有 get_internetReachability，未固定网络可达性");
+                return;
+            }
+
+            var prefix = new HarmonyMethod(typeof(ReachabilityPatch).GetMethod(
+                nameof(Prefix), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static));
+            harmony.Patch(target, prefix: prefix);
+
+            RedirectLog.Info("[redirect] 已将网络可达性固定为局域网："
+                           + "断网时客户端不再因 NotReachable 判网络故障（ForceLocalReachability=false 可关闭）");
+        }
+        catch (Exception ex)
+        {
+            Report("未能固定网络可达性（离线时可能停在「网络状态不稳定」），" + ex.Message);
+        }
+    }
+
+    private static bool Prefix(ref UnityEngine.NetworkReachability __result)
+    {
+        __result = UnityEngine.NetworkReachability.ReachableViaLocalAreaNetwork;
+        return false;
+    }
+
+    private static void Report(string message)
+    {
+        if (_reported) return;
+        _reported = true;
+        RedirectLog.Warning("[redirect] " + message);
     }
 }
 
@@ -167,16 +248,19 @@ internal static class GameVersion
 internal static class PluginConfig
 {
     /// <summary>Read once: the file is final before the game process starts.</summary>
-    private static readonly Lazy<(bool blockUnknownHosts, bool assetBundleProxy)> Values =
+    private static readonly Lazy<(bool blockUnknownHosts, bool assetBundleProxy, bool forceLocalReachability)> Values =
         new(Load, LazyThreadSafetyMode.ExecutionAndPublication);
 
     public static bool BlockUnknownHosts => Values.Value.blockUnknownHosts;
 
     public static bool AssetBundleProxy => Values.Value.assetBundleProxy;
 
-    private static (bool blockUnknownHosts, bool assetBundleProxy) Load()
+    /// <summary>Default on: a private-server launch only needs this machine.</summary>
+    public static bool ForceLocalReachability => Values.Value.forceLocalReachability;
+
+    private static (bool blockUnknownHosts, bool assetBundleProxy, bool forceLocalReachability) Load()
     {
-        var result = (blockUnknownHosts: true, assetBundleProxy: true);
+        var result = (blockUnknownHosts: true, assetBundleProxy: true, forceLocalReachability: true);
         try
         {
             var path = Path.Combine(Paths.GameRootPath, "PortableLethe", "launcher.json");
@@ -191,6 +275,8 @@ internal static class PluginConfig
 
             if (TryBool(doc.RootElement, "BlockUnknownHosts", out var block)) result.blockUnknownHosts = block;
             if (TryBool(doc.RootElement, "AssetBundleProxy", out var proxy)) result.assetBundleProxy = proxy;
+            if (TryBool(doc.RootElement, "ForceLocalReachability", out var reachability))
+                result.forceLocalReachability = reachability;
         }
         catch (Exception)
         {
