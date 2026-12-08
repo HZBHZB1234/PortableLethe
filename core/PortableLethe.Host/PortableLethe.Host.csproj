@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The save editor's server, runnable without the game ("存档面板" in the launcher's
+       settings). Target net9.0 on purpose: the pack ships the ASP.NET Core 9 runtime and
+       starts this assembly with <game>\PortableLethe\runtime\dotnet.exe, so the host runs
+       on exactly the runtime the server itself needs - no second runtime, no roll-forward
+       and no apphost (whose DOTNET_ROOT lookups are what produced 0x80008096 in the game
+       launcher once). A net9.0 app referencing the net6.0 core library is allowed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PortableLethe.Host</AssemblyName>
+    <RootNamespace>PortableLethe.Host</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Nothing here formats culture-specific text; InvariantGlobalization keeps the host
+         from depending on the OS ICU when it is launched from a stripped-down runtime. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PortableLethe.Core\PortableLethe.Core.csproj" />
+  </ItemGroup>
+
+</Project>
