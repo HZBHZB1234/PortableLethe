@@ -218,10 +218,17 @@ public readonly struct HotkeySpec
     {
         key = KeyCode.None;
 
-        if (text.Length == 3 && (text[0] is 'f' or 'F') &&
-            char.IsDigit(text[1]) && char.IsDigit(text[2]))
+        /* F1-F9 are two characters, F10-F12 are three - the first version only handled the
+         * three-character form, so the default "ctrl+F8" parsed as garbage and was disabled. */
+        if ((text[0] is 'f' or 'F') && text.Length is 2 or 3)
         {
-            var number = (text[1] - '0') * 10 + (text[2] - '0');
+            var number = 0;
+            for (var i = 1; i < text.Length; i++)
+            {
+                if (!char.IsDigit(text[i])) return false;
+                number = number * 10 + (text[i] - '0');
+            }
+
             if (number is >= 1 and <= 12)
             {
                 key = (KeyCode)((int)KeyCode.F1 + (number - 1));
