@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace PortableLethe.Core;
 
@@ -105,6 +106,38 @@ public static class ServerRunner
     }
 
     public static string BaseUrl(int port) => $"http://127.0.0.1:{port}";
+
+    /// <summary>
+    /// The save editor's address. Everything that offers the panel (the in-game hotkey, the
+    /// standalone host window, the docs) reads this one URL: the port the server really bound can
+    /// differ from the configured one, so no caller may recompute it from launcher.json.
+    /// </summary>
+    public static string DashboardUrl(int port) => BaseUrl(port) + "/dashboard";
+
+    /// <summary>
+    /// A Windows <c>.url</c> shortcut to the panel, rewritten on every successful server start.
+    /// It is a real shortcut on purpose: double-clicking it opens the browser, and it can be
+    /// pinned to the desktop or taskbar without the framework having to know about either. The
+    /// content is ASCII, so the format does not need a BOM or a code page.
+    /// </summary>
+    public static string DashboardShortcutPath => Path.Combine(Paths.StateDir, "dashboard.url");
+
+    /// <summary>Records where the panel can be reached this session. Never fatal.</summary>
+    public static void WriteDashboardShortcut(int port)
+    {
+        var url = DashboardUrl(port);
+        try
+        {
+            var body = "[InternetShortcut]\r\nURL=" + url + "\r\n";
+            File.WriteAllText(DashboardShortcutPath, body, Encoding.ASCII);
+            Log.Info($"存档面板: {url}（快捷方式 {DashboardShortcutPath}）");
+        }
+        catch (Exception ex)
+        {
+            // the panel is still reachable; only the convenience file is missing
+            Log.Warn($"写入面板快捷方式失败（面板仍在 {url}）: {ex.Message}");
+        }
+    }
 
     /// <summary>
     /// Account data lives here - outside <c>server\</c> - so a server package update cannot take
@@ -330,6 +363,9 @@ public static class ServerRunner
             if (IsHealthy(port.Value))
             {
                 Log.Info($"服务端已就绪: {BaseUrl(port.Value)}");
+                // the panel's address is published only once the server really answers, so no
+                // entry point can hand the user a URL that was never live
+                WriteDashboardShortcut(port.Value);
                 return port;
             }
 

@@ -35,6 +35,13 @@ public static class LetheConfig
             SetKey(lines, "IgnoreLauncherToken", haveToken ? "false" : "true");
 
             File.WriteAllLines(path, lines, new UTF8Encoding(false));
+
+            /* The redirect plugin used to have to parse Lethe.cfg to learn the port the server
+             * really bound (the configured one is only a preference - FindFreePort may have moved
+             * it). Publishing the same value as a variable of this process keeps the plugin
+             * independent of another mod's config file. */
+            Environment.SetEnvironmentVariable("PORTABLELETHE_SERVER_ROOT", serverRoot);
+
             Log.Info($"Lethe.cfg 指向本机服务端: {serverRoot}（登录方式: {(haveToken ? "本地令牌" : "浏览器")}）");
         }
         catch (Exception ex)
