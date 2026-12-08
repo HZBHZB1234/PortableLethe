@@ -272,6 +272,7 @@ internal sealed class AddressablesCatalog
         uint primaryKeyEncoded = U32(offset);
         uint internalIdEncoded = U32(offset + 4);
         uint providerEncoded = U32(offset + 8);
+        int depsOffset = unchecked((int)U32(offset + 12));
         uint dataEncoded = U32(offset + 20);
 
         string? key = ReadEncodedString(primaryKeyEncoded, '/');
@@ -279,7 +280,24 @@ internal sealed class AddressablesCatalog
         string? provider = ReadEncodedString(providerEncoded, '.');
 
         if (!TryDecodeBundleOptions(dataEncoded, out var options) || options is null)
-            return null;
+        {
+            // An asset location does not carry the bundle itself: its dependency does. That is the
+            // usual shape for anything that is not a bundle key (sprites, prefabs, ...), so walking
+            // the chain is required, not optional - without it only bundle keys resolve.
+            var resolved = ReadBundleFromDependencies(depsOffset, key ?? "");
+            if (resolved is null) return null;
+
+            return new BundleLocationInfo
+            {
+                Key = key ?? "",
+                InternalId = internalId ?? "",
+                Provider = provider ?? "",
+                BundleName = resolved.BundleName,
+                HashHex = resolved.HashHex,
+                Crc = resolved.Crc,
+                Size = resolved.Size,
+            };
+        }
 
         return new BundleLocationInfo
         {
@@ -292,4 +310,46 @@ internal sealed class AddressablesCatalog
             Size = options.Size,
         };
     }
+
+    /// <summary>The first dependency (depth-first) whose data is an AssetBundleRequestOptions.</summary>
+    private BundleLocationInfo? ReadBundleFromDependencies(int depsOffset, string ownerKey, int depth = 0)
+    {
+        if (depth > 4) return null;
+
+        foreach (int depOffset in ReadOffsetArray((uint)depsOffset))
+        {
+            uint primaryKeyEncoded = U32(depOffset);
+            uint dataEncoded = U32(depOffset + 20);
+
+            if (TryDecodeBundleOptions(dataEncoded, out var options) && options is not null)
+            {
+                return new BundleLocationInfo
+                {
+                    Key = ownerKey,
+                    InternalId = ReadEncodedString(U32(depOffset + 4), '/') ?? "",
+                    Provider = ReadEncodedString(U32(depOffset + 8), '.') ?? "",
+                    BundleName = options.BundleName,
+                    HashHex = options.HashHex,
+                    Crc = options.Crc,
+                    Size = options.Size,
+                };
+            }
+
+            int nested = unchecked((int)U32(depOffset + 12));
+            var deeper = ReadBundleFromDependencies(nested, ownerKey, depth + 1);
+            if (deeper is not null) return deeper;
+
+            _ = primaryKeyEncoded; // kept for the record: the dependency's own key is not the asset key
+        }
+
+        return null;
+    }
 }
+
+
+
+
+
+
+
+
