@@ -6,7 +6,7 @@
 
 [简体中文](README.md) · English
 
-[![Framework version](https://img.shields.io/badge/version-v0.1.10-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
+[![Framework version](https://img.shields.io/badge/version-v0.1.11-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-blue)
 
 </div>
@@ -119,13 +119,13 @@ cd doorstop && build_mingw.bat
 cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
 
 :: server package / framework package
-powershell -File packaging\build-server.ps1 -Version 0.1.6
-powershell -File packaging\build-pack.ps1  -Version 0.1.10
+powershell -File packaging\build-server.ps1 -Version 0.1.9
+powershell -File packaging\build-pack.ps1  -Version 0.1.11
 
 :: one-shot release (the two repos carry different version numbers: -Version / -PackVersion)
-powershell -File packaging\release.ps1 -Version 0.1.6 -PackVersion 0.1.10 ^
-    -ServerNotesFile packaging\notes\server-0.1.6.md ^
-    -PackNotesFile packaging\notes\framework-0.1.10.md -SkipInterop
+powershell -File packaging\release.ps1 -Version 0.1.9 -PackVersion 0.1.11 ^
+    -ServerNotesFile packaging\notes\server-0.1.9.md ^
+    -PackNotesFile packaging\notes\framework-0.1.11.md -SkipInterop
 ```
 
 | Part | Location | Role |
