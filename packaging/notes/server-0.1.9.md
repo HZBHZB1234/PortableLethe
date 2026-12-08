@@ -19,3 +19,25 @@ PortableLethe 服务端 0.1.9（framework-dependent，需 .NET 9 / ASP.NET Core 
   `GET` 回显 `locked`
 - 无鉴权、单用户、SQLite；静态数据不进包
 - 必须与框架包 v0.1.10 及以后配套
+
+## 同一版本追加：立绘本地解包（服务端）
+
+- 新增 `AssetsTools.NET` 3.0.6 + `AssetsTools.NET.Texture`（含 StbImageSharp / StbImageWriteSharp，
+  共 4 个 DLL / 0.39 MB）
+- `GET /dashboard/art/{kind}/{id}?variant=normal|gacksung[&refresh=1]` 直接解码游戏自己的 sprite bundle：
+  catalog key → Unity 缓存 `__data` → Texture2D → PNG，落盘 `<data>/art/` 后按文件返回
+  - EGO：`Unit_EgoCG/<id>_cg.png`（回退 `_e_cg`）
+  - 人格：`Unit_Info/<id>_<variant>_info.png`（回退 `_profile` / `_portrait` / `Unit_CG`）
+  - 只读游戏文件；未知 id 或本机未下载过该 bundle → 404（面板据此回退镜像）
+- 与在线站点核对：同构图同尺寸，站点那份是 256 色调色板（EGO PSNR 41.3 dB，人格 0.94/255 均差），
+  本地解出的是 DXT5 原图
+- 性能（167.6 MB 的 unit sprite 包，725 贴图）：开包 0.39 s，单张解码 0.09–0.55 s，缓存命中 59–139 ms
+- 立绘来源可配置：`POST /dashboard/settings` 读、`/dashboard/settings/update` 写，取值
+  `auto`（默认，本地优先→镜像）/ `local` / `mirror` / `off`；存 `<data>/settings.json`，
+  环境变量 `ART_SOURCE` 可强制固定。面板顶栏「立绘」由开关改为四选项下拉
+- 静态表提取改用 AssetsTools（替换服务端原先手写的 UnityFS/SerializedFile/TextAsset 裸读）：
+  同一 bundle 实测 2273/2273 表齐全、2272 张字节一致，差异只是旧流程留的 1 张过期表 + 1 个重名副本；
+  新实现还会删掉 bundle 已不再包含的表。手写解析保留为回退（`UseUnityData=false` 或库失败时）
+- 单测：立绘 5 项（依赖链解析、PNG 魔数与尺寸、`Unit_Info` 选图、未知 id、命名规则）、
+  静态表 1 项、设置读写 3 项；无游戏时自动跳过。全套 912 项仍是既有 15 个 MD 失败
+

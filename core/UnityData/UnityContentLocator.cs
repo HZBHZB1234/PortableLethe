@@ -60,6 +60,23 @@ public static class UnityContentLocator
     }
 
     /// <summary>
+    /// Like <see cref="ResolveCached"/> but takes a key *fragment* and returns the cached candidates
+    /// of the first matching key family (e.g. "static_s1_0_assets_all_" - that is how the static-data
+    /// bundle is named, and its hex suffix changes with every content patch).
+    /// </summary>
+    public static IReadOnlyList<CachedBundle> ResolveCachedByFragment(string gameDir, string fragment, Action<string>? log = null)
+    {
+        foreach (var key in KeysContaining(gameDir, fragment, log))
+        {
+            if (!key.Contains(fragment, StringComparison.OrdinalIgnoreCase)) continue;
+            var hits = ResolveCached(gameDir, key, log);
+            if (hits.Count > 0) return hits;
+        }
+
+        return [];
+    }
+
+    /// <summary>
     /// How many catalog keys contain <paramref name="fragment"/>, and their names. The catalog
     /// matches by substring, so treat this as a search rather than a strict prefix listing.
     /// </summary>
@@ -136,4 +153,5 @@ public static class UnityContentLocator
         }
     }
 }
+
 
