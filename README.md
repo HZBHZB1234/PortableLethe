@@ -60,6 +60,19 @@ Limbus Company\
 | 需要额外安装 | 无 | 首次启动自动拉运行时 / 服务端 / 模组 |
 | 账号 | 官方账号 | 单用户、无鉴权、无注册 |
 
+### 存档面板（改存档不用进游戏）
+
+私服的存档编辑器是服务端自带的一个网页（`http://127.0.0.1:<端口>/dashboard`）。它有两个入口：
+
+| 什么时候 | 怎么进 |
+|---|---|
+| 游戏**没**启动 | 启动页 →「设置」→ 第一行右侧的「存档面板」→ 会开一个窗口跑服务端并自动打开浏览器；**关掉这个窗口，服务端就停了** |
+| 游戏正在跑 | 游戏内按 **Ctrl+F8**（浏览器打开当前真正在用的端口；改完回游戏输一次兑换码刷新） |
+
+- 同一时间只会有一个服务端：面板窗口开着的时候选「私服模式」，启动页会先关掉它再把服务端交给游戏。
+- 热键可以在 `launcher.json` 的 `DashboardHotkey` 改（如 `F9`、`ctrl+alt+F8`；留空就关掉）。
+- 想不开浏览器也能进：`PortableLethe\state\dashboard.url` 每次服务端就绪都会重写成当前地址，双击即可，也可以拖到桌面/任务栏。
+
 ## 配置
 
 ![设置](docs/pic/settingCN.png)
@@ -77,6 +90,7 @@ Limbus Company\
 - **服务端自动更新**（`ServerUpdateMode`，默认 `on`）——只升不降；`off` 完全不联网，只用已装版本。
 - **启动器自动检查更新**（`FrameworkUpdateMode`，默认 `on`）——`off` 时启动不联网，但仍可在设置里手动点「检查更新」。
 - **语言 / Language**（`Language`，默认 `auto`）——跟随系统 / `简体中文` / `English` / 你自己放进 `PortableLethe\i18n\` 的语言标签（该目录下的 `README.md` 有键名清单）。
+- **存档面板热键**（`DashboardHotkey`，默认 `ctrl+F8`）——游戏内打开存档编辑器的快捷键，支持 `ctrl`/`alt`/`shift` + `F1-F12`/`A-Z`/`0-9`；留空关掉。设置面板里没有这一项，直接改文件。
 
 其余项（`GeoEndpoints`、`ProbeBytes`、`RuntimeUrls`、`HealthTimeoutSeconds` 等）属于选路与运行时细节，含义见 [`docs/02-使用说明.md`](docs/02-使用说明.md)。
 
@@ -131,10 +145,11 @@ powershell -File packaging\release.ps1 -Version 0.1.9 -PackVersion 0.1.11 ^
 
 | 部分 | 位置 | 作用 |
 |---|---|---|
-| 启动器 | `doorstop/` | fork `NeighTools/UnityDoorstop`：启动页、设置页、注入闸门、自更新、i18n（原生 C） |
+| 启动器 | `doorstop/` | fork `NeighTools/UnityDoorstop`：启动页、设置页、注入闸门、自更新、i18n、存档面板窗口（原生 C） |
 | 托管核心 | `core/PortableLethe.Core` | 选路、.NET 运行时、服务端更新、模组同步、起服健康检查 |
+| 存档面板宿主 | `core/PortableLethe.Host` | 不开游戏也能跑服务端（设置页「存档面板」窗口用它），复用 `ServerRunner` 的全套启动逻辑 |
 | 预加载挂钩 | `core/PortableLethe.Patcher` | BepInEx preloader patcher，在插件加载**之前**跑核心（新模组当次生效） |
-| 请求改写 | `plugins/redirect` | 改写游戏发出的 HTTP 请求（服务器清单 / API / 资源都指向本机） |
+| 请求改写 | `plugins/redirect` | 改写游戏发出的 HTTP 请求（服务器清单 / API / 资源都指向本机）；游戏内 Ctrl+F8 打开面板 |
 | 打包 / 测试 | `packaging/` `tools/` | 出包、发布；端到端与自更新真机验证脚本 |
 
 ## 许可与免责

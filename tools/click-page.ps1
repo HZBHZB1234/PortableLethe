@@ -7,7 +7,10 @@
 # Button ids: start page 1001 = vanilla, 1002 = private, 1003 = settings;
 #             update window 6001 = primary, 6002 = secondary/later, 6003 = skip,
 #             6004 = release notes, 6005 = download manually, 6006 = retry;
-#             settings 3015 = check updates, 3005 = save, 3006 = cancel.
+#             settings 3015 = check updates, 3016 = open the save dashboard, 3005 = save,
+#             3006 = cancel;
+#             save dashboard window (PortableLetheDashboardClass) 4001 = open in browser,
+#             4002 = stop and close.
 param(
     [int]$Id = 1002,
     [string]$Class = "PortableLethePageClass",
@@ -60,8 +63,8 @@ function Show-Buttons([System.IntPtr]$win, [int[]]$ids) {
 }
 
 $classes = @("PortableLethePageClass", "PortableLetheUpdateClass", "PortableLetheSettingsClass",
-             "PortableLetheModPolicyClass")
-$allIds = @(1001, 1002, 1003, 6001, 6002, 6003, 6004, 6005, 6006, 3015, 3005, 3006)
+             "PortableLetheModPolicyClass", "PortableLetheDashboardClass")
+$allIds = @(1001, 1002, 1003, 6001, 6002, 6003, 6004, 6005, 6006, 3015, 3016, 3005, 3006, 4001, 4002)
 
 if ($List) {
     foreach ($c in $classes) {

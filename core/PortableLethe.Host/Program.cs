@@ -65,22 +65,22 @@ public static class Program
         var parentId = ArgInt(args, "--parent");
         if (parentId is { } pid) StartParentWatchdog(pid);
 
-        /* The game keeps its own server for as long as it runs; a second one would bind another
-         * port and write the same account database from two processes. Refusing here is the only
-         * honest answer - the player already has a panel, one keypress away. */
-        if (GameRunning())
-        {
-            Status(Ds.Error, reason: "game-running");
-            Log.Warn("检测到游戏进程，拒绝启动第二个服务端");
-            return 3;
-        }
+        /* No "is the game running?" gate here, deliberately. The launcher page IS the game
+         * process (winhttp.dll is loaded into LimbusCompany.exe), so that question is always
+         * answered "yes" while the settings dialog is up - a first version refused to start for
+         * exactly that reason. Whether a second server may exist is decided by sequencing, not
+         * by process names:
+         *   - the window is closed (and this host killed) by the start page before it answers
+         *     "private", so the two never overlap;
+         *   - ServerRunner.EnsureRunning kills whatever the pid file points at, so at the moment
+         *     this host runs (before the game boots) that can only be a leftover. */
 
         var cfg = LauncherConfig.Load();
         if (cfg.SkipServerStart)
         {
             Status(Ds.Error, reason: "skip-server");
             Log.Warn("SkipServerStart=true，面板不启动服务端");
-            return 4;
+            return 3;
         }
 
         try
@@ -195,20 +195,6 @@ public static class Program
             Name = "parent-watchdog",
         };
         thread.Start();
-    }
-
-    private static bool GameRunning()
-    {
-        try
-        {
-            // the launcher page runs inside the game process itself, so a leftover game means a
-            // second server: the process name is the whole check
-            return Process.GetProcessesByName("LimbusCompany").Length > 0;
-        }
-        catch
-        {
-            return false; // never block the panel on a failed enumeration
-        }
     }
 
     private static void Status(string state, string url = "", string stage = "", string reason = "",

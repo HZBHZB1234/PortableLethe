@@ -4,7 +4,7 @@
 #
 # The pack contains ONLY the framework layer:
 #   winhttp.dll (our doorstop), doorstop_config.ini, dotnet/, BepInEx/{core,config,patchers,unity-libs},
-#   PortableLethe/launcher.json
+#   PortableLethe/{launcher.json, i18n, host}
 #
 # Deliberately excluded (fetched/generated at runtime):
 #   server packages, mods (BepInEx/plugins), static data, .NET runtime for the server,
@@ -111,6 +111,21 @@ Copy-Item $redirectDll (Join-Path $staging "BepInEx\plugins\PortableLethe.Redire
 # 4. our managed core, loaded by the preloader before plugins
 Copy-Item $coreDll (Join-Path $staging "BepInEx\patchers\PortableLethe.Core.dll") -Force
 Copy-Item $patcherDll (Join-Path $staging "BepInEx\patchers\PortableLethe.Patcher.dll") -Force
+
+# 3d. the panel host: runs the local server WITHOUT the game, for the settings dialog's
+#     "存档面板" window. Framework-dependent and apphost-less on purpose: the launcher starts it
+#     as PortableLethe\runtime\dotnet.exe host\PortableLethe.Host.dll, i.e. on the runtime the
+#     server already needs - no second runtime, and nothing a user can double-click into a
+#     "you must install .NET" dialog.
+$hostProject = Join-Path $here "..\core\PortableLethe.Host\PortableLethe.Host.csproj"
+$hostOut = Join-Path $staging "PortableLethe\host"
+New-Item -ItemType Directory -Force -Path $hostOut | Out-Null
+& dotnet publish $hostProject -c Release -o $hostOut --nologo -v q `
+    -p:UseAppHost=false -p:DebugType=None -p:DebugSymbols=false
+if ($LASTEXITCODE -ne 0) { throw "host publish failed (exit $LASTEXITCODE): $hostProject" }
+if (-not (Test-Path (Join-Path $hostOut "PortableLethe.Host.dll"))) {
+    throw "host publish produced no PortableLethe.Host.dll in $hostOut"
+}
 
 # 4. CoreCLR that BepInEx hosts (required, not a "resource")
 Copy-Tree (Join-Path $GameDir "dotnet") (Join-Path $staging "dotnet")
