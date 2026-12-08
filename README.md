@@ -1,127 +1,144 @@
+<div align="center">
+
 # PortableLethe
 
-《边狱公司》(Limbus Company) 的单机私服框架：**解压进游戏根目录即用**，每次启动由启动页询问「原版 / 私服」。
+**《边狱公司》(Limbus Company) 单机私服框架 —— 私服与官服共用同一份安装，启动时选一下**
 
-- 选**原版**：完全不加载 BepInEx（doorstop 直接返回），游戏行为等同原版
-- 选**私服**：BepInEx 控制台正常弹出 → 自动装依赖、拉服务端与常用模组 → 起本地服务端 → 进游戏
-- **Esc / 直接关窗 = 不开游戏直接退出**（不会替你进原版）；右上「设置」可改常用项
-- **启动器自更新**（0.1.9 起）：启动时静默查版本，有新版本弹一个独立窗口，一键下载/校验/解压，
-  退出游戏后自动覆盖安装（只覆盖不删除，设置与存档不受影响）；可在设置里关闭自动检查或手动检查
-- **界面多语言**：默认跟随系统语言（简体中文 / English），设置里可手动切换，
-  也能用 `PortableLethe\i18n\<tag>.json` 追加语言而无需重编
-- 服务端单用户、无鉴权、SQLite；静态数据与资源全部从**本机**取，不随包分发
+简体中文 · [English](README.en.md)
 
-## 发布
+[![框架版本](https://img.shields.io/badge/version-v0.1.10-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
+![平台](https://img.shields.io/badge/platform-Windows%20x64-blue)
 
-| 资产 | 地址 |
-|---|---|
-| 框架包 **v0.1.10**（解压进游戏根目录） | https://github.com/HZBHZB1234/PortableLethe/releases/tag/v0.1.10 （资产名 `PortableLethe-<版本>-win-x64.zip`，同版本附带 `framework-manifest.json` 供启动器自更新使用） |
-| 服务端包 **v0.1.6** + 清单（框架自动拉取） | https://github.com/HZBHZB1234/OpenLethe/releases/tag/v0.1.6 |
-| Il2CppInterop（Unity 6000 修复） | https://github.com/HZBHZB1234/Il2CppInterop/releases |
+</div>
 
-框架包与服务端**必须成对**用（本轮：框架 v0.1.10 ↔ 服务端 v0.1.6）。发布动作一键复现见
-`packaging\release.ps1`（需要 PowerShell 7：`pwsh -File`，脚本正文含中文且无 BOM），
-本轮 release notes 正文在 `packaging\notes\`。
+---
 
-## 验证状态
+## 这是什么
 
-- 干净安装 → 启动页 → 私服 → 自动拉运行时/服务端/模组 → 起服 → `Steam login complete! uid=1` → 标题画面
-  （真机 2026-12-04）
-- 平铺升级实测：用生产更新路径把本机 `server\` 从 0.1.5 升到 0.1.6，`plugins\`（含图式构筑插件）、
-  `data\`（局内存档）原样保留，起服 `/health` + `/api/GetLimtoChessInfo` 均 200（2026-12-06）
-- 新布局离线回归：迁移 / 更新保留 / 坏包回滚三幕 24 断言全过；插件加载 10 项测试全过（2026-12-06）
-- `tools/e2e.ps1`：**7/7 PASS**（详见 `docs/04-端到端验收记录.md`）
-- `tools/native-test.ps1`：SHA-256 对齐 FIPS 向量；内置 miniz 解压结果与 `Expand-Archive`
-  **逐字节一致**（0.1.9 包 310 个文件）
-- `tools/fw-update-e2e.ps1`：启动器自更新真机 **16/16 PASS**（弹窗 → 下载 → 校验 → 解压 →
-  重启 → 退出后覆盖安装 → 清理 → 用户数据完好）
-- 对线上 release 的真实检查（wininet + 302 + TLS）：`releases/latest/download/framework-manifest.json`
-  可取，版本比较为「已是最新」，不误弹窗
-- 服务端：`dotnet build` 0 警告 0 错误；`dotnet test` 875 项 860 通过（15 项为上游同基线失败）
-- 静态数据：本机缓存解出 **2254** 张表，与 UnityPy 逐字节一致
+Limbus Company 是强制联网的在线游戏。正常的Lethe私服的做法是把游戏请求重定向到私服服务器，代价是需要**额外下载一份游戏实例**、私服与官服**资源不统一会重复下载**、**服务端逻辑无法修改**等等。本项目旨在解决这些问题。
 
-## 组成
-
-| 部分 | 位置 | 说明 |
+| | Lethe官方私服 | 本项目 |
 |---|---|---|
-| 启动器 | `doorstop/` | fork 自 `NeighTools/UnityDoorstop`：启动页、设置页、注入闸门、**自更新、i18n**（原生 C） |
-| 托管核心 | `core/PortableLethe.Core` | 出口 IP 选路、.NET 运行时、服务端更新、模组同步、起服健康检查 |
-| 预加载挂钩 | `core/PortableLethe.Patcher` | BepInEx preloader patcher，在插件加载**之前**跑核心（所以新模组当次生效） |
-| 服务端 | `server/`（独立仓库） | 上游 `LEAGUE-OF-NINE/OpenLethe` 的 fork：无鉴权/单用户/SQLite/本地静态数据/DLL 插件 |
-| 打包 | `packaging/` | `build-pack.ps1` 出框架包 + 发布用清单；`build-server.ps1` 出服务端包 + 清单 |
-| 测试工具 | `tools/` | `e2e.ps1`（私服全链路）、`native-test.ps1`（哈希/解压离线验证）、`fw-update-e2e.ps1`（自更新真机验证）、`click-page.ps1`（按窗口类/按钮点击） |
+| 磁盘占用 |  两份游戏(额外9GB) | 一份游戏 + 39 MiB 框架 |
+| 资源 |  部分情况下与官服不统一，切换时需要重复下载 | 共用本机安装与 Unity 缓存，不重复下载 |
+| 服务端模组 | 无法安装 | 跑在本机，可装插件、改数据 |
+| 网络 | 依赖在线服务器与 CDN，部分情况下可能速度较慢 | 本机连接，速度快且可完全断网 |
 
+## 下载与安装
 
-## 发布包形态（形似 BepInExPack）
+**三步装好：**
+
+1. 从 [Releases](https://github.com/HZBHZB1234/PortableLethe/releases/latest) 完成下载
+2. 把 zip 里的内容解压到**游戏根目录**（与 `LimbusCompany.exe` 同级）
+3. 从 Steam 启动游戏（库页面点「开始游戏」）
+
+装好后目录长这样：
 
 ```
-winhttp.dll                 ← 我们的 doorstop（启动页 + 闸门）
-doorstop_config.ini
-dotnet/                     ← BepInEx 宿主的 CoreCLR（必需）
-BepInEx/
-  core/                     ← be.793 + 支持 Unity 6000 的 Il2CppInterop（fork）
-  config/ patchers/         ← patchers 里是我们的核心
-  unity-libs/6000.3.12.zip  ← 离线生成 interop 用
-  plugins/                  ← 空；客户端模组运行时同步（这是游戏侧，不是服务端插件）
-PortableLethe/              ← 运行时目录：launcher.json / data / server / runtime / static / state / logs
-  data/openlethe.db         ← 账号库（服务端升级不碰）
-  server/                   ← 服务端包（平铺，没有版本号子目录）
-    plugins/                ← **服务端模组**：丢 dll 进来即可，递归扫描；升级保留
-    data/ logs/             ← 服务端/插件的运行时状态与日志，升级保留
+Limbus Company\
+  LimbusCompany.exe          ← 原有
+  winhttp.dll                ← 启动器（我们的 Doorstop fork）
+  doorstop_config.ini
+  dotnet\                    ← BepInEx 宿主用的 CoreCLR
+  BepInEx\                   ← core / unity-libs / config / patchers / plugins
+  PortableLethe\             ← 运行时目录（设置、日志、服务端、静态数据）
 ```
 
-服务端版本只记在 `PortableLethe\state\server.json`，包内另带 `server-version.json`（手动解压也能被认出来）。
-模组安装见 `docs/02-使用说明.md`「服务端模组（DLL 插件）安装」。
+首次以私服模式启动会**多花 4–6 分钟**：BepInEx 正在为这个 Unity 版本生成 interop 程序集，同时还要下载服务端预编译包与 .NET 运行时。
 
-包内**不含**：服务端、模组、静态数据、服务端 .NET 运行时、预生成的 interop。
-服务端包自带 `plugins\`（空目录 + 说明），升级时框架保留它、`data\`、`logs\`。
-这些都在启动时按需处理（首启生成 interop 约 4–6 分钟，控制台可见）。
+## 游玩
 
-## 构建
+![启动页](docs/pic/zh.png)
 
-```bat
-cd doorstop && build_mingw.bat                     :: 需要 MinGW gcc
-cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
-powershell -File packaging\build-server.ps1 -Version 0.1.5
-powershell -File packaging\build-pack.ps1 -Version 0.1.8
-```
+启动时会出现一个选择面板，通过两个按钮自由决定进入官服还是私服。
 
-发布（框架包与服务端各自版本号不同，用 `-Version` / `-PackVersion` 区分）：
-
-```bat
-powershell -File packaging\release.ps1 -Version 0.1.5 -PackVersion 0.1.8 ^
-    -ServerNotesFile packaging\notes\server-0.1.5.md ^
-    -PackNotesFile packaging\notes\framework-0.1.8.md -SkipInterop
-```
-
-> `launcher.json` 的读写由 doorstop 内置的 yyjson（MIT，静态编入 `winhttp.dll`，见
-> `doorstop/src/windows/vendor/yyjson`）负责：整份文件解析后按键赋值再整体序列化，
-> 未知键（含 `ModPolicy.*`）与顺序都会保留，不会再出现「追加键漏逗号」那类坏文件。
+| | 选「原版进入」 | 选「私服模式」 |
+|---|---|---|
+| 加载 BepInEx | ❌ 完全不加载 | ✅ |
+| 联网 | 与官服一致 | 只连本机（可完全断网） |
+| 存档 | 官服云端 | 本机 SQLite（`PortableLethe\data\`） |
+| 需要额外安装 | 无 | 首次启动自动拉运行时 / 服务端 / 模组 |
+| 账号 | 官方账号 | 单用户、无鉴权、无注册 |
 
 ## 配置
 
-`PortableLethe/launcher.json`（首次运行自动生成；启动页「设置」可改其中常用项）：
+![设置](docs/pic/settingCN.png)
 
-| 键 | 含义 |
-|---|---|
-| `ServerPort` | 本地服务端端口（默认 5180，仅绑定 127.0.0.1） |
-| `ServerManifestUrl` | 服务端清单（我们的 OpenLethe Release） |
-| `ServerUpdateMode` | `on`（默认）/`off`：是否从清单更新服务端。`on` 也**只升不降**（清单版本不高于本机就不动）；`off` 完全不联网，只用已装版本 |
-| `ModsBaseUrl` / `Mods` | 从 Lethe 云同步的少量常用模组 |
-| `AccelMode` / `AccelPrefixes` | `auto`（清单直连→前缀，下载时按归属 + 能力探测排候选）/`proxy`（前缀优先，直连兜底）/`direct`（完全不加速） |
-| `GeoEndpoints` / `GeoTimeoutSeconds` | 出口归属探测端点（国内 + 境外混编，并发，**单个可用答案即结论**）与单源预算 |
-| `ProbeBytes` / `ProbeDeadlineSeconds` | 能力探测：对**真实 release 资产**拉多少字节、允许多久（默认 256 KB / 8 s） |
-| `GeoCacheMinutes` | 归属结果 + 「上次可用清单通道」的记忆时长（默认 360 分钟；只在真要更新时才探测） |
-| `ProbeCacheMinutes` | 单资产能力探测结果缓存（默认 30 分钟；任何下载失败立刻作废） |
-| `ManifestAttemptSeconds` | 服务端清单**单次**尝试上限（默认 8 s，之后换下一个候选） |
-| `RuntimeVersion` / `RuntimeUrls` | 服务端用的 ASP.NET Core 运行时来源 |
-| `HealthTimeoutSeconds` / `SkipServerStart` | 起服等待与调试开关 |
-| `FrameworkManifestUrl` | 启动器自更新清单（`releases/latest/download/framework-manifest.json`） |
-| `FrameworkUpdateMode` | `on`（默认）/`off`：启动时是否检查启动器更新；`off` 完全不联网，设置里仍可手动检查 |
-| `Language` | `auto`（默认，跟随系统）/ `zh-Hans` / `en-US` / 任意 `PortableLethe\i18n\<tag>.json` 的标签 |
+点击「设置」进入设置面板。下面按面板里看到的顺序列一遍（括号里是 `PortableLethe\launcher.json` 的键名，也可以直接改文件）：
 
-## 文档
+- **服务端端口**（`ServerPort`，默认 `5180`）——本机服务端只绑 `127.0.0.1`；被占用就换一个。
+- **加速模式**（`AccelMode`，默认 `auto`）——`auto` 自动选路（清单直连 → 加速前缀，下载时按归属与能力探测排候选）/ `proxy` 前缀优先、直连兜底 / `direct` 完全不加速。
+- **模组地址**（`ModsBaseUrl`，默认 Lethe 云）——常用模组的下载来源。
+- **服务端清单**（`ServerManifestUrl`）——服务端包的更新源，默认是本项目的 OpenLethe Release。
+- **缺少资源时**（`AssetFetchMode`，默认 `cdn`）——`cdn` 缺件时回源官方 CDN；`local` 只认硬盘缓存，缺了就报错，**绝不联网**。
+- **其它外网请求**（`BlockUnknownHosts`，默认 `true`）——阻断「服务器清单 / API / 资源」三类之外的所有外网请求；排查问题时改 `false`。
+- **资源清单来源**（`AssetCatalogSource`，默认 `cdn`）——`cdn` 用官方 CDN 那份，与官服行为一致；`bundled` 用游戏安装目录里那份，只适合离线，否则会凭空算出几百 MB 的"内容更新"。
+- **模组更新策略**（`ModPolicy.<文件名>`，默认 `auto`）——点进去可以逐个模组选：`auto` 跟随更新 / `hold` 冻结在当前版本 / `untracked` 框架完全不碰；`Lethe.dll` 是必需模组，不允许 `untracked`。
+- **服务端自动更新**（`ServerUpdateMode`，默认 `on`）——只升不降；`off` 完全不联网，只用已装版本。
+- **启动器自动检查更新**（`FrameworkUpdateMode`，默认 `on`）——`off` 时启动不联网，但仍可在设置里手动点「检查更新」。
+- **语言 / Language**（`Language`，默认 `auto`）——跟随系统 / `简体中文` / `English` / 你自己放进 `PortableLethe\i18n\` 的语言标签（该目录下的 `README.md` 有键名清单）。
 
-- `docs/00-总体设计.md` — 架构与启动链路
-- `docs/06-选路失败复盘.md` — 国内用户为什么会选中直连、现在怎么保证选对（含实测数据）
-- `docs/P0-验证记录.md` — doorstop/启动页真机验证
+其余项（`GeoEndpoints`、`ProbeBytes`、`RuntimeUrls`、`HealthTimeoutSeconds` 等）属于选路与运行时细节，含义见 [`docs/02-使用说明.md`](docs/02-使用说明.md)。
+
+## 安装模组
+
+模组分两类，放错地方就不会生效。
+
+**游戏侧模组（客户端插件）**——和普通 BepInEx 私服一样，丢进：
+
+```
+Limbus Company\BepInEx\plugins\
+    YourMod.dll
+```
+
+- 框架启动时还会自己同步 `launcher.json` 里 `Mods` 列出的几个常用模组（`Lethe.dll` 等）。想让某个模组归你自己管，就在设置面板 →「模组更新策略」里把它设成 `untracked`，框架不再检查、下载、替换或删除它。
+- `Lethe.dll` 是必需模组，只能选 `auto` / `hold`；`RequiredMods` 里的文件缺失时框架会拒绝启动，不会把你丢进一个登不上的游戏。
+- 这个目录里的 `PortableLethe.Redirect.dll` 是框架自己的请求改写插件，**别删**。
+
+**服务端模组（DLL 插件）**——丢进：
+
+```
+Limbus Company\PortableLethe\server\plugins\
+    limto-schemacraft\                 ← 想分类就建子目录，扫描是递归的
+      OpenLethe.LimtoSchemaCraft.dll
+      LimtoSchemaCraft.Core.dll        ← 插件自己的私有依赖，放旁边即可
+```
+
+- 宿主递归扫描**所有** `*.dll`，把其中实现 `OpenLethe.Plugins.IPlugin` 的类型都实例化；**不需要清单文件**，一个 dll 里可以有多个插件。
+- 停用：在该子目录里放一个 `{"enabled": false}`，或把 dll 改名成 `*.dll.disabled`。
+
+示例：[limto-schemacraft](https://github.com/HZBHZB1234/limto-schemacraft)
+[LimtoChess-CheatMenu](https://github.com/EpxilomDelta/LimtoChess-CheatMenu)
+
+## 开发者：构建与发布
+
+```bat
+:: 启动器（需要 MinGW gcc）
+cd doorstop && build_mingw.bat
+
+:: 托管核心 + preloader patcher
+cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
+
+:: 服务端包 / 框架包
+powershell -File packaging\build-server.ps1 -Version 0.1.6
+powershell -File packaging\build-pack.ps1  -Version 0.1.10
+
+:: 一键发布（两仓各自版本号不同，用 -Version / -PackVersion 区分）
+powershell -File packaging\release.ps1 -Version 0.1.6 -PackVersion 0.1.10 ^
+    -ServerNotesFile packaging\notes\server-0.1.6.md ^
+    -PackNotesFile packaging\notes\framework-0.1.10.md -SkipInterop
+```
+
+| 部分 | 位置 | 作用 |
+|---|---|---|
+| 启动器 | `doorstop/` | fork `NeighTools/UnityDoorstop`：启动页、设置页、注入闸门、自更新、i18n（原生 C） |
+| 托管核心 | `core/PortableLethe.Core` | 选路、.NET 运行时、服务端更新、模组同步、起服健康检查 |
+| 预加载挂钩 | `core/PortableLethe.Patcher` | BepInEx preloader patcher，在插件加载**之前**跑核心（新模组当次生效） |
+| 请求改写 | `plugins/redirect` | 改写游戏发出的 HTTP 请求（服务器清单 / API / 资源都指向本机） |
+| 打包 / 测试 | `packaging/` `tools/` | 出包、发布；端到端与自更新真机验证脚本 |
+
+## 许可与免责
+
+- 发布包中包含经过修改的 LGPL 组件（[UnityDoorstop](https://github.com/HZBHZB1234/UnityDoorstop)、[Il2CppInterop](https://github.com/HZBHZB1234/Il2CppInterop)），其对应源码均已公开在上述 fork 仓库中；再分发时请保留 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) 与源码链接。
+- 运行时从 Lethe 云同步的模组（`Lethe.dll` 等）版权归其作者，不随本包分发。
+- 仅用于单机 / 离线环境。请自行确认与游戏服务条款的关系，使用风险自负。
