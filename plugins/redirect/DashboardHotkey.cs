@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using BepInEx.Unity.IL2CPP;
 using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
@@ -21,7 +22,7 @@ namespace PortableLethe.Redirect;
 internal static class DashboardHotkey
 {
     /// <summary>Read from launcher.json; an empty value disables the hotkey.</summary>
-    private const string DefaultSpec = "ctrl+F8";
+    private const string DefaultSpec = "ctrl+9";
 
     public static void Install(BasePlugin plugin)
     {
@@ -78,7 +79,9 @@ internal static class DashboardHotkey
                 FileName = url,
                 UseShellExecute = true,
             });
-            RedirectLog.Info($"打开存档面板: {url}");
+            // Distinct from the "registered" line on purpose: this one only appears when the
+            // hotkey actually fired, which is what a smoke test (and a bug report) greps for.
+            RedirectLog.Info($"热键触发：打开存档面板 {url}");
         }
         catch (Exception ex)
         {
@@ -99,14 +102,28 @@ internal static class DashboardHotkey
 /// Per-frame key polling. Il2CppInterop injects this type into the il2cpp domain and Unity
 /// drives Update() like any other component; BepInEx keeps the GameObject alive across scene
 /// loads, which matters because the game changes scenes constantly.
+///
+/// Key state comes from <c>UnityEngine.Input</c>, which is what every hotkey-carrying mod in this
+/// install uses (Lethe, LimbusPacketDump, RPGHelper: GetKeyDown/GetKey inside an injected
+/// MonoBehaviour's Update), so it is the one mechanism known to work with real keyboards here.
+/// Unity clears the key state when the game loses focus, so no extra window check is needed;
+/// Win32 <c>GetAsyncKeyState</c> is only the fallback for a build whose input backend refuses the
+/// legacy API (Unity throws InvalidOperationException when only the new Input System is enabled).
 /// </summary>
 public sealed class DashboardHotkeyBehaviour : MonoBehaviour
 {
-    private KeyCode _key = KeyCode.F8;
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+
+
+    private KeyCode _key = KeyCode.Alpha9;
     private bool _ctrl = true;
     private bool _alt;
     private bool _shift;
     private bool _broken;
+    private bool _started;
+    private bool _wasDown;
 
     public void Configure(HotkeySpec spec)
     {
@@ -116,18 +133,49 @@ public sealed class DashboardHotkeyBehaviour : MonoBehaviour
         _shift = spec.Shift;
     }
 
-    private void Update()
+    /// <summary>
+    /// Must stay <c>public</c>: Il2CppInterop registers methods for Unity to call by name, and a
+    /// private Update is simply never invoked - the first version was private and the hotkey was
+    /// dead without a single log line saying so.
+    /// </summary>
+    public void Update()
     {
+        if (!_started)
+        {
+            // once, so a future report can tell "not ticking" from "not detecting the key"
+            _started = true;
+            RedirectLog.Info("存档面板热键监听已启动");
+        }
+
         if (_broken) return;
 
         try
         {
-            if (!Input.GetKeyDown(_key)) return;
+            // Unity stops reporting keys while the game is in the background, but an explicit
+            // check also stops a held key from counting as a press when the player alt-tabs back.
+            if (!Application.isFocused)
+            {
+                _wasDown = false;
+                return;
+            }
 
-            // the modifier state is compared, not required: Ctrl+F8 must not fire on plain F8
-            if (_ctrl != HasControl()) return;
-            if (_alt != HasAlt()) return;
-            if (_shift != HasShift()) return;
+            var down = Down(_key);
+            var pressed = down && !_wasDown;
+            _wasDown = down;
+            if (!pressed) return;
+
+            /* Logged only when the configured key is actually pressed (one line per press), so a
+             * "the hotkey does nothing" report can be split into "the key was never seen" and
+             * "the modifier state did not match" without instrumenting anything again. */
+            var ctrl = Held(KeyCode.LeftControl) || Held(KeyCode.RightControl);
+            var alt = Held(KeyCode.LeftAlt) || Held(KeyCode.RightAlt);
+            var shift = Held(KeyCode.LeftShift) || Held(KeyCode.RightShift);
+            if (_ctrl != ctrl || _alt != alt || _shift != shift)
+            {
+                RedirectLog.Info($"{_key} 已按下，但修饰键不符：需要 Ctrl={_ctrl}/Alt={_alt}/Shift={_shift}，" +
+                                 $"当前 Ctrl={ctrl}/Alt={alt}/Shift={shift}");
+                return;
+            }
 
             DashboardHotkey.Open(DashboardHotkey.DashboardHotkeyUrl());
         }
@@ -139,14 +187,44 @@ public sealed class DashboardHotkeyBehaviour : MonoBehaviour
         }
     }
 
-    private static bool HasControl() =>
-        Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+    /// <summary>
+    /// Key currently held, from Unity's input - the same call every hotkey-carrying mod in this
+    /// install uses. A build that only enables the new Input System throws here; that is the one
+    /// case where the OS state is read instead, so the hotkey keeps working either way.
+    /// </summary>
+    private static bool Held(KeyCode key)
+    {
+        try
+        {
+            return Input.GetKey(key);
+        }
+        catch (Exception)
+        {
+            return AsyncHeld(key);
+        }
+    }
 
-    private static bool HasAlt() =>
-        Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt);
+    private static bool Down(KeyCode key) => Held(key);
 
-    private static bool HasShift() =>
-        Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+    /// <summary>Fallback: the keyboard state of the whole desktop, via Win32.</summary>
+    private static bool AsyncHeld(KeyCode key)
+    {
+        var vk = VirtualKeyOf(key);
+        return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0;
+    }
+
+    /// <summary>KeyCode -> Win32 virtual-key code, for exactly the keys HotkeySpec accepts.</summary>
+    private static int VirtualKeyOf(KeyCode key)
+    {
+        var value = (int)key;
+        if (value >= (int)KeyCode.F1 && value <= (int)KeyCode.F12)
+            return 0x70 + (value - (int)KeyCode.F1);
+        if (value >= (int)KeyCode.A && value <= (int)KeyCode.Z)
+            return 'A' + (value - (int)KeyCode.A);
+        if (value >= (int)KeyCode.Alpha0 && value <= (int)KeyCode.Alpha9)
+            return '0' + (value - (int)KeyCode.Alpha0);
+        return 0;
+    }
 }
 
 /// <summary>

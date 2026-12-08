@@ -271,7 +271,7 @@ internal static class PluginConfig
         string dashboardHotkey) Load()
     {
         var result = (blockUnknownHosts: true, assetBundleProxy: true, forceLocalReachability: true,
-            dashboardHotkey: "ctrl+F8");
+            dashboardHotkey: "ctrl+9");
         try
         {
             var path = Path.Combine(Paths.GameRootPath, "PortableLethe", "launcher.json");
