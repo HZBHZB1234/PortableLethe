@@ -1,4 +1,4 @@
-# Publish PortableLethe releases with gh (no git push needed for assets).
+﻿# Publish PortableLethe releases with gh (no git push needed for assets).
 #
 #   powershell -File packaging\release.ps1 -Version 0.1.5 -PackVersion 0.1.8 `
 #       [-ServerNotesFile <md>] [-PackNotesFile <md>] [-Context <checkout>] [-DryRun] [-SkipInterop]
