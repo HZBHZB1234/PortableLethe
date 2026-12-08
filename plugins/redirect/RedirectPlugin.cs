@@ -83,6 +83,11 @@ public sealed class RedirectPlugin : BasePlugin
                     + $"其它外网请求：{(UrlPatch.BlockUnknownHosts ? "阻断" : "放行")}，"
                     + $"资源代理：{(UrlPatch.AssetBundleProxy ? "开" : "关")}，"
                     + $"网络可达性：{(PluginConfig.ForceLocalReachability ? "固定为局域网" : "跟随系统")}）");
+
+        // The panel needs a way in from inside the game: the server is only alive while this
+        // process is, so alt-tabbing to a browser is the whole workflow. Failure is only a log
+        // line - the launcher's settings dialog can still open the panel without the game.
+        DashboardHotkey.Install(this);
     }
 
     /// <summary>Lethe is downloaded at runtime, so it can also appear after this plugin loads.</summary>
@@ -248,7 +253,8 @@ internal static class GameVersion
 internal static class PluginConfig
 {
     /// <summary>Read once: the file is final before the game process starts.</summary>
-    private static readonly Lazy<(bool blockUnknownHosts, bool assetBundleProxy, bool forceLocalReachability)> Values =
+    private static readonly Lazy<(bool blockUnknownHosts, bool assetBundleProxy, bool forceLocalReachability,
+            string dashboardHotkey)> Values =
         new(Load, LazyThreadSafetyMode.ExecutionAndPublication);
 
     public static bool BlockUnknownHosts => Values.Value.blockUnknownHosts;
@@ -258,9 +264,14 @@ internal static class PluginConfig
     /// <summary>Default on: a private-server launch only needs this machine.</summary>
     public static bool ForceLocalReachability => Values.Value.forceLocalReachability;
 
-    private static (bool blockUnknownHosts, bool assetBundleProxy, bool forceLocalReachability) Load()
+    /// <summary>Hotkey that opens the save editor in game; empty disables it.</summary>
+    public static string DashboardHotkey => Values.Value.dashboardHotkey;
+
+    private static (bool blockUnknownHosts, bool assetBundleProxy, bool forceLocalReachability,
+        string dashboardHotkey) Load()
     {
-        var result = (blockUnknownHosts: true, assetBundleProxy: true, forceLocalReachability: true);
+        var result = (blockUnknownHosts: true, assetBundleProxy: true, forceLocalReachability: true,
+            dashboardHotkey: "ctrl+F8");
         try
         {
             var path = Path.Combine(Paths.GameRootPath, "PortableLethe", "launcher.json");
@@ -277,6 +288,10 @@ internal static class PluginConfig
             if (TryBool(doc.RootElement, "AssetBundleProxy", out var proxy)) result.assetBundleProxy = proxy;
             if (TryBool(doc.RootElement, "ForceLocalReachability", out var reachability))
                 result.forceLocalReachability = reachability;
+            /* A present-but-empty string is a deliberate "off", so the value is taken as-is
+             * (an absent key keeps the default instead). */
+            if (TryString(doc.RootElement, "DashboardHotkey", out var hotkey))
+                result.dashboardHotkey = hotkey.Trim();
         }
         catch (Exception)
         {
@@ -284,6 +299,21 @@ internal static class PluginConfig
         }
 
         return result;
+    }
+
+    /// <summary>Case-insensitive lookup, matching LauncherConfig's own reader.</summary>
+    private static bool TryString(JsonElement root, string name, out string value)
+    {
+        value = "";
+        foreach (var property in root.EnumerateObject())
+        {
+            if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (property.Value.ValueKind != JsonValueKind.String) return false;
+            value = property.Value.GetString() ?? "";
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Case-insensitive lookup, matching LauncherConfig's own reader.</summary>

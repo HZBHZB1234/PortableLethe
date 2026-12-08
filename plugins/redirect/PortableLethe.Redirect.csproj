@@ -39,6 +39,12 @@
       <HintPath>$(Interop)\UnityEngine.UnityWebRequestModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- UnityEngine.Input lives in the legacy-input module, not in CoreModule (which only
+         declares UnityEngine.Windows.Input): the dashboard hotkey polls it every frame -->
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(Interop)\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- every generated interop type derives from Il2CppSystem.Object; calling a method
          (UnityWebRequest.Abort) needs the declaring assembly at compile time -->
     <Reference Include="Il2Cppmscorlib">

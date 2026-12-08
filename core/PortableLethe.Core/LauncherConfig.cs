@@ -74,6 +74,15 @@ public sealed class LauncherConfig
     public bool DebugForceDiscordMods { get; set; }
 
     /// <summary>
+    /// Hotkey that opens the save editor while the game runs, e.g. <c>ctrl+F8</c>
+    /// (<c>ctrl</c>/<c>alt</c>/<c>shift</c> + <c>F1-F12</c>/<c>A-Z</c>/<c>0-9</c>). An empty
+    /// value disables it; the launcher's settings dialog opens the same panel without the game.
+    /// This class only keeps the key in the file (and in a freshly created one): the reader is
+    /// the redirect plugin, which cannot reference this assembly - so the key name is a contract.
+    /// </summary>
+    public string DashboardHotkey { get; set; } = "ctrl+F8";
+
+    /// <summary>
     /// Mods without which a private-server launch is pointless. If one of these is still
     /// missing after the sync attempt, the launch is refused with a message instead of
     /// dropping the player into a game that cannot log in.
