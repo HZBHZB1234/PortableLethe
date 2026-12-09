@@ -106,14 +106,10 @@ internal static class DashboardHotkey
 /// Key state comes from <c>UnityEngine.Input</c>, which is what every hotkey-carrying mod in this
 /// install uses (Lethe, LimbusPacketDump, RPGHelper: GetKeyDown/GetKey inside an injected
 /// MonoBehaviour's Update), so it is the one mechanism known to work with real keyboards here.
-/// Unity clears the key state when the game loses focus, so no extra window check is needed;
-/// Win32 <c>GetAsyncKeyState</c> is only the fallback for a build whose input backend refuses the
-/// legacy API (Unity throws InvalidOperationException when only the new Input System is enabled).
+/// Unity clears the key state when the game loses focus, so no extra window check is needed.
 /// </summary>
 public sealed class DashboardHotkeyBehaviour : MonoBehaviour
 {
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int vKey);
 
 
 
@@ -159,7 +155,7 @@ public sealed class DashboardHotkeyBehaviour : MonoBehaviour
                 return;
             }
 
-            var down = Down(_key);
+            var down = Held(_key);
             var pressed = down && !_wasDown;
             _wasDown = down;
             if (!pressed) return;
@@ -189,42 +185,11 @@ public sealed class DashboardHotkeyBehaviour : MonoBehaviour
 
     /// <summary>
     /// Key currently held, from Unity's input - the same call every hotkey-carrying mod in this
-    /// install uses. A build that only enables the new Input System throws here; that is the one
-    /// case where the OS state is read instead, so the hotkey keeps working either way.
+    /// install uses (Lethe, LimbusPacketDump, RPGHelper, ModularSkillScripts). No Win32 fallback:
+    /// one mechanism, the one with evidence behind it, so a failure is a real failure to diagnose
+    /// instead of a silent switch to a path nobody else exercises.
     /// </summary>
-    private static bool Held(KeyCode key)
-    {
-        try
-        {
-            return Input.GetKey(key);
-        }
-        catch (Exception)
-        {
-            return AsyncHeld(key);
-        }
-    }
-
-    private static bool Down(KeyCode key) => Held(key);
-
-    /// <summary>Fallback: the keyboard state of the whole desktop, via Win32.</summary>
-    private static bool AsyncHeld(KeyCode key)
-    {
-        var vk = VirtualKeyOf(key);
-        return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0;
-    }
-
-    /// <summary>KeyCode -> Win32 virtual-key code, for exactly the keys HotkeySpec accepts.</summary>
-    private static int VirtualKeyOf(KeyCode key)
-    {
-        var value = (int)key;
-        if (value >= (int)KeyCode.F1 && value <= (int)KeyCode.F12)
-            return 0x70 + (value - (int)KeyCode.F1);
-        if (value >= (int)KeyCode.A && value <= (int)KeyCode.Z)
-            return 'A' + (value - (int)KeyCode.A);
-        if (value >= (int)KeyCode.Alpha0 && value <= (int)KeyCode.Alpha9)
-            return '0' + (value - (int)KeyCode.Alpha0);
-        return 0;
-    }
+    private static bool Held(KeyCode key) => Input.GetKey(key);
 }
 
 /// <summary>
