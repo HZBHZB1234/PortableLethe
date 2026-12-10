@@ -79,6 +79,7 @@ Pressing **Settings** opens the settings dialog. The list below follows the dial
 - **Server auto-update** (`ServerUpdateMode`, default `on`) — upgrades only, never downgrades; `off` goes fully offline and uses whatever version is installed.
 - **Launcher auto-check** (`FrameworkUpdateMode`, default `on`) — with `off` nothing is fetched at startup, but **Check for updates** in the dialog still works.
 - **Language** (`Language`, default `auto`) — follow the system / `简体中文` / `English` / any tag you drop into `PortableLethe\i18n\` (the `README.md` in that folder lists every key).
+- **Always on top** (`WindowTopMost`, default `false`) — with `true` the start page, the settings dialog, the update window and the save dashboard stay **above every other window** (the old behaviour); off by default, so any window can cover them. Saving applies it at once.
 
 The remaining keys (`GeoEndpoints`, `ProbeBytes`, `RuntimeUrls`, `HealthTimeoutSeconds`, …) are routing and runtime details; see [`docs/02-使用说明.md`](docs/02-使用说明.md) (Chinese).
 

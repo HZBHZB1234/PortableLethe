@@ -95,6 +95,7 @@ Limbus Company\
 - **服务端自动更新**（`ServerUpdateMode`，默认 `on`）——只升不降；`off` 完全不联网，只用已装版本。
 - **启动器自动检查更新**（`FrameworkUpdateMode`，默认 `on`）——`off` 时启动不联网，但仍可在设置里手动点「检查更新」。
 - **语言 / Language**（`Language`，默认 `auto`）——跟随系统 / `简体中文` / `English` / 你自己放进 `PortableLethe\i18n\` 的语言标签（该目录下的 `README.md` 有键名清单）。
+- **窗口置顶**（`WindowTopMost`，默认 `false`）——设为 `true` 时启动页、设置页、更新窗和存档面板窗都**保持在其他窗口之上**（旧版本的行为）；默认关闭，任何窗口都能遮挡它们，勾选后保存立即生效。
 - **存档面板热键**（`DashboardHotkey`，默认 `ctrl+9`）——游戏内打开存档编辑器的快捷键，支持 `ctrl`/`alt`/`shift` + `F1-F12`/`A-Z`/`0-9`；留空关掉。设置面板里没有这一项，直接改文件。
 
 其余项（`GeoEndpoints`、`ProbeBytes`、`RuntimeUrls`、`HealthTimeoutSeconds` 等）属于选路与运行时细节，含义见 [`docs/02-使用说明.md`](docs/02-使用说明.md)。

@@ -9,8 +9,9 @@
 #             1004 = official + mods (only present when PortableLethe\official has a dll);
 #             update window 6001 = primary, 6002 = secondary/later, 6003 = skip,
 #             6004 = release notes, 6005 = download manually, 6006 = retry;
-#             settings 3015 = check updates, 3016 = open the save dashboard, 3005 = save,
-#             3006 = cancel;
+#             settings 3015 = check updates, 3016 = open the save dashboard,
+#             3017 = the "always on top" toggle (launcher.json WindowTopMost),
+#             3005 = save, 3006 = cancel;
 #             save dashboard window (PortableLetheDashboardClass) 4001 = open in browser,
 #             4002 = stop and close.
 param(
