@@ -42,6 +42,7 @@ Limbus Company\
   dotnet\                    ← CoreCLR used by the BepInEx host
   BepInEx\                   ← core / unity-libs / config / patchers / plugins
   PortableLethe\             ← runtime directory (settings, logs, server, static data)
+  PortableLethe\official\    ← official-client mods (empty by default; a dll here adds the third start-page card)
 ```
 
 The first private-server launch **takes 4–6 minutes longer**: BepInEx is generating the interop assemblies for this Unity version, and the prebuilt server package plus the .NET runtime still have to be downloaded.
@@ -50,15 +51,16 @@ The first private-server launch **takes 4–6 minutes longer**: BepInEx is gener
 
 ![Launcher](docs/pic/en.png)
 
-A small panel appears on startup; two buttons decide whether this run is official or private.
+A small panel appears on startup and decides how this run boots: vanilla, the private server,
+or "Official + mods" (that third card only shows up once `PortableLethe\official\` holds a dll).
 
-| | Play vanilla | Private server |
-|---|---|---|
-| BepInEx loaded | ❌ not at all | ✅ |
-| Network | Same as official | Localhost only (can run fully offline) |
-| Save data | Official cloud | Local SQLite (`PortableLethe\data\`) |
-| Extra install needed | None | Runtime / server / mods fetched on first launch |
-| Account | Official account | Single user, no auth, no signup |
+| | Play vanilla | Official + mods | Private server |
+|---|---|---|---|
+| BepInEx loaded | ❌ not at all | ✅ (only `PortableLethe\official\`) | ✅ (only `BepInEx\plugins\`) |
+| Network | Same as official | Same as official | Localhost only (can run fully offline) |
+| Save data | Official cloud | Official cloud | Local SQLite (`PortableLethe\data\`) |
+| Mods | None | The ones you put in `PortableLethe\official\` | `Lethe.dll` and friends, synced for you |
+| Account | Official account | Official account | Single user, no auth, no signup |
 
 ## Configuration
 
@@ -82,9 +84,9 @@ The remaining keys (`GeoEndpoints`, `ProbeBytes`, `RuntimeUrls`, `HealthTimeoutS
 
 ## Installing mods
 
-Mods come in two kinds, and putting one in the wrong folder silently does nothing.
+Mods come in three kinds, and putting one in the wrong folder silently does nothing.
 
-**Game-side mods (client plugins)** — same as any BepInEx private server, drop them into:
+**Private-server mods (client plugins)** — same as any BepInEx private server, drop them into:
 
 ```
 Limbus Company\BepInEx\plugins\
@@ -94,6 +96,18 @@ Limbus Company\BepInEx\plugins\
 - On startup the framework also syncs the handful of common mods listed under `Mods` in `launcher.json` (`Lethe.dll` and friends). To manage one yourself, set it to `untracked` under **Mod update policy** — the framework then stops checking, downloading, replacing and deleting it.
 - `Lethe.dll` is required and accepts only `auto` / `hold`; if any file in `RequiredMods` is missing, the framework refuses to start rather than dropping you into a game you cannot log into.
 - `PortableLethe.Redirect.dll` in that folder is the framework's own request-rewriting plugin — **do not delete it**.
+
+**Official-client mods (only for vanilla)** — their own folder, which a private launch never reads:
+
+```
+Limbus Company\PortableLethe\official\
+    YourMod.dll
+```
+
+- Only used when you pick **Official + mods** on the start page: BepInEx loads, only this folder is scanned, no local server runs, no request is rewritten, saves stay in the official cloud.
+- The card appears only while this folder holds a dll; delete them and the page goes back to two cards.
+- The framework never tracks, updates or deletes anything here, and the private mods in `BepInEx\plugins\` (`Lethe.dll`, `PortableLethe.Redirect.dll`) are never pulled into the official client.
+- Like any BepInEx mod, configs are written to `BepInEx\config\` (shared by both modes).
 
 **Server-side mods (DLL plugins)** — drop them into:
 

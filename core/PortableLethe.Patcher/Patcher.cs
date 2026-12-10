@@ -1,5 +1,6 @@
 using BepInEx.Preloader.Core.Patching;
 using CoreLog = PortableLethe.Core.Log;
+using CoreLaunchMode = PortableLethe.Core.LaunchMode;
 
 namespace PortableLethe.Patcher;
 
@@ -15,13 +16,46 @@ public sealed class PortableLethePatcher : BasePatcher
     {
         CoreLog.Sink = RouteToConsole;
         CoreLog.Info("patcher 已加载");
+
         try
         {
+            /* Official + mods: the private pipeline must not run at all, and BepInEx has to be
+             * pointed at PortableLethe\official instead of BepInEx\plugins. */
+            if (CoreLaunchMode.IsOfficial)
+            {
+                CoreLog.Info($"启动模式: {CoreLaunchMode.Describe}（{CoreLaunchMode.EnvVar}）");
+                OfficialMode.Run();
+                return;
+            }
+
             PortableLethe.Core.Boot.Run();
         }
         catch (Exception ex)
         {
+            /* A failure on an official launch must stop it: continuing would let BepInEx load the
+             * private mods (Lethe, the local redirect) into the official client. */
+            if (CoreLaunchMode.IsOfficial)
+                PortableLethe.Core.Fatal.Stop(
+                    "PortableLethe：官服模组模式启动失败",
+                    $"官服 + 模组模式下抛出了未处理的异常：\n{ex.GetType().Name}: {ex.Message}\n\n" +
+                    "为避免把私服模组加载进官服，本次启动已终止。");
+
             CoreLog.Error("Boot.Run 抛出未处理异常", ex);
+        }
+    }
+
+    /// <summary>Last managed point before BepInEx builds its chainloader: prove where plugins come from.</summary>
+    public override void Finalizer()
+    {
+        if (!CoreLaunchMode.IsOfficial) return;
+
+        try
+        {
+            OfficialMode.Verify();
+        }
+        catch (Exception ex)
+        {
+            CoreLog.Error("官服模组模式：校验插件目录时抛出异常", ex);
         }
     }
 

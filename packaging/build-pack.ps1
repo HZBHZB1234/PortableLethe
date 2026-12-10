@@ -137,6 +137,62 @@ New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe") |
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe\i18n") | Out-Null
 Copy-Item (Join-Path $here "i18n-README.md") (Join-Path $staging "PortableLethe\i18n\README.md") -Force
 
+# 5c. official-client plugin directory: empty by default, so the start page keeps its two cards.
+#     The start page only offers "official + mods" once this folder holds a dll; the README is
+#     what tells a player how to opt in without reading the wiki.
+New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe\official") | Out-Null
+$officialReadme = @"
+PortableLethe - 官服模组目录 / official-client mods
+=================================================
+
+【中文】
+这里放"只给官服（原版）用"的 BepInEx 模组。放进来以后，启动页会多出一张
+「官服 + 模组」的卡片：
+
+  * 选了它：加载 BepInEx，但只扫描本目录；不会启动私服、不会把请求改写到本机。
+  * 没选它（或本目录没有 .dll）：启动页保持原样，只有「原版进入 / 私服模式」两张卡片。
+  * 私服模式永远不读本目录；这里的模组也不会被框架下载、更新或删除，完全由你自己管理。
+
+怎么用：
+  1. 把模组的 .dll 直接放到本目录（BepInEx 不递归扫描子目录；模组自己的私有依赖
+     可以放子目录，依赖解析会去找）。
+  2. 从 Steam 启动，启动页选「官服 + 模组」。
+  3. 模组的 .cfg 和其它 BepInEx 模组一样生成在 BepInEx\config\。
+
+注意：
+  * 这里的模组与 BepInEx\plugins\（私服模组，含 Lethe.dll、PortableLethe.Redirect.dll）互不相通。
+  * 官服 + 模组模式不会弹存档面板热键（Ctrl+9），也没有本机服务端。
+  * 官方客户端本身可能不允许第三方模组，风险自负；不想用了把 .dll 删掉即可，
+    启动页那张卡片会自动消失。
+
+【English】
+Put BepInEx mods that are meant for the OFFICIAL client in this folder. As soon as it
+holds a .dll, the start page grows a third card, "Official + mods":
+
+  * Choose it: BepInEx loads, but only this folder is scanned - no local server is
+    started and no request is rewritten.
+  * Do not choose it (or leave this folder empty): the start page keeps its usual two
+    cards and nothing changes.
+  * A private-server launch never reads this folder. The framework never downloads,
+    updates or deletes anything here - these mods are yours to manage.
+
+How to use:
+  1. Drop the mod .dll directly into this folder (BepInEx does not scan subdirectories;
+     a mod's own private dependencies may live in subdirectories - dependency resolution
+     does look there).
+  2. Start the game from Steam and pick "Official + mods".
+  3. Mod configs land in BepInEx\config\, like any other BepInEx mod.
+
+Caveats:
+  * This folder and BepInEx\plugins\ (the private-server mods, including Lethe.dll and
+    PortableLethe.Redirect.dll) never mix.
+  * The dashboard hotkey (Ctrl+9) is not installed on an official launch, and there is no
+    local server.
+  * The official client may not permit third-party mods; use at your own risk. Delete the
+    .dll and the card disappears again.
+"@
+Write-Utf8NoBom (Join-Path $staging "PortableLethe\official\README.txt") ($officialReadme -replace "`r`n", "`n")
+
 # 6. doorstop config: inject BepInEx's IL2CPP entrypoint through our CoreCLR
 $doorstopIni = @"
 # Managed by PortableLethe. Do not edit by hand; use the start page settings.

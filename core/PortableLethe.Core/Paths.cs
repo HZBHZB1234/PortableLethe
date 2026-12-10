@@ -15,11 +15,32 @@ public static class Paths
     public static string StaticDir => Path.Combine(Root, "static");
     public static string BepInExDir => Path.Combine(GameDir, "BepInEx");
     public static string PluginsDir => Path.Combine(BepInExDir, "plugins");
+
+    /// <summary>
+    /// Official-client plugin directory. Only the "official + mods" launch reads it: BepInEx's
+    /// plugin discovery is pointed here instead of <see cref="PluginsDir"/>, so the private
+    /// mods (Lethe.dll, the redirect plugin) are never scanned on an official launch.
+    /// </summary>
+    public static string OfficialPluginsDir => Path.Combine(Root, "official");
+
     public static string ConfigPath => Path.Combine(Root, "launcher.json");
 
     public static void Initialize(string? gameDir = null)
     {
-        GameDir = gameDir ?? ResolveGameDir();
+        Resolve(gameDir);
+        EnsurePrivateDirs();
+    }
+
+    /// <summary>
+    /// Resolves <see cref="GameDir"/> only, without creating anything. Used by launches that
+    /// must not grow the private-server skeleton (official + mods: no server, runtime or
+    /// static-data directories are ever used there).
+    /// </summary>
+    public static void Resolve(string? gameDir = null) => GameDir = gameDir ?? ResolveGameDir();
+
+    /// <summary>Directories the private-server pipeline owns; created on a private launch.</summary>
+    public static void EnsurePrivateDirs()
+    {
         foreach (var dir in new[] { Root, StateDir, LogsDir, ServerDir, RuntimeDir, StaticDir })
             Directory.CreateDirectory(dir);
     }

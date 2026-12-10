@@ -204,6 +204,42 @@ static int RunOfflineChecks()
           }, "x", "y").Candidates.Distinct().Count() == 2);
 
     Console.WriteLine();
+    Console.WriteLine("== LaunchMode / official mods directory ==");
+    var savedMode = Environment.GetEnvironmentVariable(LaunchMode.EnvVar);
+    try
+    {
+        Environment.SetEnvironmentVariable(LaunchMode.EnvVar, null);
+        Check("unset means private (old launchers keep working)", LaunchMode.IsPrivate && !LaunchMode.IsOfficial);
+
+        Environment.SetEnvironmentVariable(LaunchMode.EnvVar, "official");
+        Check("official is recognised", LaunchMode.IsOfficial && !LaunchMode.IsPrivate);
+
+        Environment.SetEnvironmentVariable(LaunchMode.EnvVar, " OFFICIAL ");
+        Check("official is trimmed and case-insensitive", LaunchMode.IsOfficial);
+
+        Environment.SetEnvironmentVariable(LaunchMode.EnvVar, "private");
+        Check("private is recognised", LaunchMode.IsPrivate);
+
+        Environment.SetEnvironmentVariable(LaunchMode.EnvVar, "nonsense");
+        Check("an unknown value falls back to private", LaunchMode.IsPrivate && LaunchMode.Describe == "private");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable(LaunchMode.EnvVar, savedMode);
+    }
+
+    var gameDir = @"C:\games\Limbus Company";
+    Paths.Resolve(gameDir);
+    Check("official mods live under PortableLethe\\official",
+          Paths.OfficialPluginsDir == Path.Combine(gameDir, "PortableLethe", "official"),
+          Paths.OfficialPluginsDir);
+    Check("private plugins stay under BepInEx\\plugins",
+          Paths.PluginsDir == Path.Combine(gameDir, "BepInEx", "plugins"),
+          Paths.PluginsDir);
+    Check("Resolve() does not create the private-server skeleton",
+          !Directory.Exists(Path.Combine(gameDir, "PortableLethe", "server")));
+
+    Console.WriteLine();
     Console.WriteLine($"{passed} passed, {failed} failed");
     return failed;
 }

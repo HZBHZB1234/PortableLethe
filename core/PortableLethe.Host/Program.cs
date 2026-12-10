@@ -119,7 +119,7 @@ public static class Program
             return 7;
         }
 
-        var port = ServerRunner.EnsureRunning(server.Value.dir, server.Value.entry, cfg, runtime, Cts.Token);
+        var port = StartServer(server.Value.dir, server.Value.entry, cfg, runtime);
         if (port is null)
         {
             Status(Ds.Error, reason: "no-health", detail: "PortableLethe\\logs\\server.log");
@@ -132,6 +132,31 @@ public static class Program
 
         WaitUntilStopped(port.Value, url);
         return Stop();
+    }
+
+    /// <summary>
+    /// Starts the server and waits for /health, mirroring the server's own startup phase into the
+    /// window while it boots.
+    ///
+    /// The wait can honestly take a minute - after a game patch the server rewrites every static
+    /// table before Kestrel binds, so /health stays silent that whole time - and the window can
+    /// only show what this process writes. Without the mirror it shows one unchanged sentence for
+    /// the entire unpack, which the user reads as a hang (and closing the window then kills the
+    /// unpack, so the next attempt starts over).
+    /// </summary>
+    private static int? StartServer(string dir, string entry, LauncherConfig cfg, string? runtime)
+    {
+        var progress = ServerProgressRelay.Start(Paths.StateDir,
+            (stage, detail) => Status(Ds.Starting, stage: stage, detail: detail));
+        try
+        {
+            return ServerRunner.EnsureRunning(dir, entry, cfg, runtime, Cts.Token);
+        }
+        finally
+        {
+            // Stopped BEFORE the caller publishes ready/error, so a late relay write cannot win.
+            progress.Stop();
+        }
     }
 
     /// <summary>

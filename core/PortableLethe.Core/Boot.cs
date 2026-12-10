@@ -9,6 +9,16 @@ public static class Boot
 {
     public static void Run()
     {
+        /* Official + mods: nothing of the private pipeline may run (no runtime install, no
+         * server update/start, no mod sync, no Lethe.cfg rewrite). The patcher handles that
+         * launch itself - it is the only side that can move BepInEx's plugin directory - so
+         * this is a guard, not the entry point. */
+        if (LaunchMode.IsOfficial)
+        {
+            Log.Info("官服 + 模组模式：跳过私服流水线（由 patcher 处理）");
+            return;
+        }
+
         Paths.Initialize();
         Log.Initialize(Path.Combine(Paths.LogsDir, "boot.log"));
 

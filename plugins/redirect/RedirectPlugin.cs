@@ -58,8 +58,24 @@ public sealed class RedirectPlugin : BasePlugin
 
     private static Harmony _harmony;
 
+    /// <summary>Set by the doorstop when the start page picked "official + mods" (see PortableLethe.Core.LaunchMode).</summary>
+    private static bool IsOfficialLaunch() =>
+        string.Equals(Environment.GetEnvironmentVariable("PORTABLELETH_LAUNCH_MODE")?.Trim(),
+                      "official", StringComparison.OrdinalIgnoreCase);
+
     public override void Load()
     {
+        /* Belt and braces: this plugin belongs to BepInEx\plugins, which an official+mods launch
+         * never scans. If someone copies it into PortableLethe\official (or the plugin directory
+         * switch ever fails in a way that still gets us here), doing nothing is the only safe
+         * answer - rewriting the official client's traffic to 127.0.0.1 would break the login. */
+        if (IsOfficialLaunch())
+        {
+            RedirectLog.Warning(
+                "[redirect] 官服 + 模组模式：本插件不适用于官服，已停用（它应该放在 BepInEx\\plugins\\）");
+            return;
+        }
+
         var port = ServerPort.Resolve();
         UrlPatch.Port = port;
         UrlPatch.BlockUnknownHosts = PluginConfig.BlockUnknownHosts;

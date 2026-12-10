@@ -42,6 +42,7 @@ Limbus Company\
   dotnet\                    ← BepInEx 宿主用的 CoreCLR
   BepInEx\                   ← core / unity-libs / config / patchers / plugins
   PortableLethe\             ← 运行时目录（设置、日志、服务端、静态数据）
+  PortableLethe\official\    ← 官服模组目录（默认空；放了 .dll 才会多出「官服 + 模组」卡片）
 ```
 
 首次以私服模式启动会**多花 4–6 分钟**：BepInEx 正在为这个 Unity 版本生成 interop 程序集，同时还要下载服务端预编译包与 .NET 运行时。
@@ -50,15 +51,19 @@ Limbus Company\
 
 ![启动页](docs/pic/zh.png)
 
-启动时会出现一个选择面板，通过两个按钮自由决定进入官服还是私服。
+启动时会出现一个选择面板，选「原版进入」、选「私服模式」，或者（往 `PortableLethe\official\`
+放了模组之后）选「官服 + 模组」。
 
-| | 选「原版进入」 | 选「私服模式」 |
-|---|---|---|
-| 加载 BepInEx | ❌ 完全不加载 | ✅ |
-| 联网 | 与官服一致 | 只连本机（可完全断网） |
-| 存档 | 官服云端 | 本机 SQLite（`PortableLethe\data\`） |
-| 需要额外安装 | 无 | 首次启动自动拉运行时 / 服务端 / 模组 |
-| 账号 | 官方账号 | 单用户、无鉴权、无注册 |
+| | 选「原版进入」 | 选「官服 + 模组」 | 选「私服模式」 |
+|---|---|---|---|
+| 加载 BepInEx | ❌ 完全不加载 | ✅（只读 `PortableLethe\official\`） | ✅（只读 `BepInEx\plugins\`） |
+| 联网 | 与官服一致 | 与官服一致 | 只连本机（可完全断网） |
+| 存档 | 官服云端 | 官服云端 | 本机 SQLite（`PortableLethe\data\`） |
+| 需要的模组 | 无 | 你自己放进 `PortableLethe\official\` 的 | Lethe 等自动同步 |
+| 账号 | 官方账号 | 官方账号 | 单用户、无鉴权、无注册 |
+
+> 「官服 + 模组」这张卡片**只在你往 `PortableLethe\official\` 里放了 .dll 之后才出现**——
+> 不玩官服模组的用户看到的仍然是原来的两张卡片。
 
 ### 存档面板（改存档不用进游戏）
 
@@ -96,9 +101,9 @@ Limbus Company\
 
 ## 安装模组
 
-模组分两类，放错地方就不会生效。
+模组分三类，放错地方就不会生效。
 
-**游戏侧模组（客户端插件）**——和普通 BepInEx 私服一样，丢进：
+**私服模组（客户端插件）**——和普通 BepInEx 私服一样，丢进：
 
 ```
 Limbus Company\BepInEx\plugins\
@@ -108,6 +113,18 @@ Limbus Company\BepInEx\plugins\
 - 框架启动时还会自己同步 `launcher.json` 里 `Mods` 列出的几个常用模组（`Lethe.dll` 等）。想让某个模组归你自己管，就在设置面板 →「模组更新策略」里把它设成 `untracked`，框架不再检查、下载、替换或删除它。
 - `Lethe.dll` 是必需模组，只能选 `auto` / `hold`；`RequiredMods` 里的文件缺失时框架会拒绝启动，不会把你丢进一个登不上的游戏。
 - 这个目录里的 `PortableLethe.Redirect.dll` 是框架自己的请求改写插件，**别删**。
+
+**官服模组（只给原版客户端用的插件）**——单独一个目录，私服永远不读它：
+
+```
+Limbus Company\PortableLethe\official\
+    YourMod.dll
+```
+
+- 只在启动页选「**官服 + 模组**」时生效：加载 BepInEx、只扫描这个目录、不启动私服、不改写请求、不碰存档。
+- 目录里有 .dll 才会在启动页出现那张卡片；把 dll 删掉就恢复成两张卡。
+- 这里的模组框架**不追踪、不更新、不删除**，`BepInEx\plugins\` 里的私服模组（`Lethe.dll`、`PortableLethe.Redirect.dll`）也不会被带进官服。
+- 和所有 BepInEx 模组一样，配置写在 `BepInEx\config\`（两个模式共用）。
 
 **服务端模组（DLL 插件）**——丢进：
 

@@ -38,3 +38,12 @@ _analysis/
 
 # inbound support bundles (user logs etc.), kept out of history
 _incoming_*/
+
+# local deployment backups (previous winhttp.dll / patchers before a dev deploy)
+_deploy_backup/
+# staged publish output waiting to be copied into the game directory
+_deploy_stage/
+
+# test-fixture plugin build outputs (tools/official-probe)
+tools/**/bin/
+tools/**/obj/
