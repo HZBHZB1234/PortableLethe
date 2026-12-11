@@ -103,16 +103,22 @@ internal static class DashboardHotkey
 /// drives Update() like any other component; BepInEx keeps the GameObject alive across scene
 /// loads, which matters because the game changes scenes constantly.
 ///
-/// Key state comes from <c>UnityEngine.Input</c>, which is what every hotkey-carrying mod in this
-/// install uses (Lethe, LimbusPacketDump, RPGHelper: GetKeyDown/GetKey inside an injected
-/// MonoBehaviour's Update), so it is the one mechanism known to work with real keyboards here.
-/// Unity clears the key state when the game loses focus, so no extra window check is needed.
+/// "Is it down?" is answered by two sources, OR-ed together in <see cref="Held"/>:
+///
+/// * <c>UnityEngine.Input</c> - the call every hotkey-carrying mod in this install uses (Lethe,
+///   LimbusPacketDump, RPGHelper: GetKeyDown/GetKey inside an injected MonoBehaviour's Update).
+/// * the Win32 keyboard state - because Unity's input on Windows is fed by this window's own key
+///   messages. A key that is already down when the window (re)gains focus has no WM_KEYDOWN left
+///   to be learned from, and a modifier never auto-repeats, so the engine keeps reporting it up
+///   until the player releases and presses it again. That is precisely this hotkey's situation:
+///   it opens a browser tab, so focus leaves and comes back between two presses, and the first
+///   single-mechanism version reported a physically held Ctrl as up ("当前 Ctrl=False").
+///
+/// The OR cannot invent a key that is not down - it can only stop the engine from hiding one -
+/// and both answers are asked every frame, so this is not a fallback that silently takes over.
 /// </summary>
 public sealed class DashboardHotkeyBehaviour : MonoBehaviour
 {
-
-
-
     private KeyCode _key = KeyCode.Alpha9;
     private bool _ctrl = true;
     private bool _alt;
@@ -147,13 +153,12 @@ public sealed class DashboardHotkeyBehaviour : MonoBehaviour
 
         try
         {
-            // Unity stops reporting keys while the game is in the background, but an explicit
-            // check also stops a held key from counting as a press when the player alt-tabs back.
-            if (!Application.isFocused)
-            {
-                _wasDown = false;
-                return;
-            }
+            /* Unity stops reporting keys while the game is in the background, and the OS state
+             * read below is desktop-wide, so the window check stays. _wasDown deliberately keeps
+             * its last focused value here: clearing it would let a key still held across an
+             * alt-tab - or across the browser tab this hotkey just opened - count as a fresh
+             * press the moment focus comes back. */
+            if (!Application.isFocused) return;
 
             var down = Held(_key);
             var pressed = down && !_wasDown;
@@ -162,14 +167,27 @@ public sealed class DashboardHotkeyBehaviour : MonoBehaviour
 
             /* Logged only when the configured key is actually pressed (one line per press), so a
              * "the hotkey does nothing" report can be split into "the key was never seen" and
-             * "the modifier state did not match" without instrumenting anything again. */
-            var ctrl = Held(KeyCode.LeftControl) || Held(KeyCode.RightControl);
-            var alt = Held(KeyCode.LeftAlt) || Held(KeyCode.RightAlt);
-            var shift = Held(KeyCode.LeftShift) || Held(KeyCode.RightShift);
+             * "the modifier state did not match" without instrumenting anything again. When the
+             * two sources disagree the line also carries both readings: "the engine missed a held
+             * Ctrl" and "Ctrl really was not down" are different bugs, and this line is the only
+             * place that can tell them apart afterwards. */
+            var engineCtrl = EngineHeld(KeyCode.LeftControl) || EngineHeld(KeyCode.RightControl);
+            var engineAlt = EngineHeld(KeyCode.LeftAlt) || EngineHeld(KeyCode.RightAlt);
+            var engineShift = EngineHeld(KeyCode.LeftShift) || EngineHeld(KeyCode.RightShift);
+            var osCtrl = OsKeyboard.Held(KeyCode.LeftControl) || OsKeyboard.Held(KeyCode.RightControl);
+            var osAlt = OsKeyboard.Held(KeyCode.LeftAlt) || OsKeyboard.Held(KeyCode.RightAlt);
+            var osShift = OsKeyboard.Held(KeyCode.LeftShift) || OsKeyboard.Held(KeyCode.RightShift);
+            var ctrl = engineCtrl || osCtrl;
+            var alt = engineAlt || osAlt;
+            var shift = engineShift || osShift;
             if (_ctrl != ctrl || _alt != alt || _shift != shift)
             {
+                var sources = engineCtrl == ctrl && engineAlt == alt && engineShift == shift
+                    ? ""
+                    : $"（引擎 Ctrl/Alt/Shift={engineCtrl}/{engineAlt}/{engineShift}，" +
+                      $"系统={osCtrl}/{osAlt}/{osShift}）";
                 RedirectLog.Info($"{_key} 已按下，但修饰键不符：需要 Ctrl={_ctrl}/Alt={_alt}/Shift={_shift}，" +
-                                 $"当前 Ctrl={ctrl}/Alt={alt}/Shift={shift}");
+                                 $"当前 Ctrl={ctrl}/Alt={alt}/Shift={shift}{sources}");
                 return;
             }
 
@@ -184,12 +202,73 @@ public sealed class DashboardHotkeyBehaviour : MonoBehaviour
     }
 
     /// <summary>
-    /// Key currently held, from Unity's input - the same call every hotkey-carrying mod in this
-    /// install uses (Lethe, LimbusPacketDump, RPGHelper, ModularSkillScripts). No Win32 fallback:
-    /// one mechanism, the one with evidence behind it, so a failure is a real failure to diagnose
-    /// instead of a silent switch to a path nobody else exercises.
+    /// Key currently held: the engine's view, else the physical state. Both are asked every call -
+    /// this is not a fallback that switches paths on an exception, it is the union of two readings
+    /// of the same keyboard, which is what the single-mechanism version got wrong for modifiers.
     /// </summary>
-    private static bool Held(KeyCode key) => Input.GetKey(key);
+    private static bool Held(KeyCode key) => EngineHeld(key) || OsKeyboard.Held(key);
+
+    /// <summary>The engine's own view - the call every hotkey-carrying mod in this install uses.</summary>
+    private static bool EngineHeld(KeyCode key) => Input.GetKey(key);
+}
+
+/// <summary>
+/// The desktop's own keyboard state via <c>GetAsyncKeyState</c>. It answers from the physical
+/// keyboard rather than from messages this window happened to receive, which is what makes it
+/// useful for a modifier held across a focus change; it is only meaningful while the game is
+/// focused, which is the caller's check, because it is the whole desktop's state.
+///
+/// Deliberately NOT declared on the injected MonoBehaviour: that type is handed to
+/// Il2CppInterop's ClassInjector, and keeping a native import plus its virtual-key table out of
+/// a type il2cpp has to describe removes a question nobody needs to answer.
+/// </summary>
+internal static class OsKeyboard
+{
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    // Win32 virtual-key codes. Left and Right are separate codes, so both sides of a modifier
+    // pair have to be asked about - same as on the engine path.
+    private const int VkLeftShift = 0xA0;
+    private const int VkRightShift = 0xA1;
+    private const int VkLeftControl = 0xA2;
+    private const int VkRightControl = 0xA3;
+    private const int VkLeftAlt = 0xA4;
+    private const int VkRightAlt = 0xA5;
+
+    /// <summary>Physical state of one key; false for a key with no virtual-key mapping.</summary>
+    public static bool Held(KeyCode key)
+    {
+        var vKey = VirtualKeyOf(key);
+        return vKey != 0 && (GetAsyncKeyState(vKey) & 0x8000) != 0;
+    }
+
+    /// <summary>
+    /// KeyCode -> Win32 virtual-key code, for exactly the keys <see cref="HotkeySpec"/> accepts
+    /// plus the six modifier keys. 0 means "no OS reading for this key", leaving the engine's
+    /// answer alone.
+    /// </summary>
+    private static int VirtualKeyOf(KeyCode key)
+    {
+        switch (key)
+        {
+            case KeyCode.LeftShift: return VkLeftShift;
+            case KeyCode.RightShift: return VkRightShift;
+            case KeyCode.LeftControl: return VkLeftControl;
+            case KeyCode.RightControl: return VkRightControl;
+            case KeyCode.LeftAlt: return VkLeftAlt;
+            case KeyCode.RightAlt: return VkRightAlt;
+        }
+
+        var value = (int)key;
+        if (value >= (int)KeyCode.F1 && value <= (int)KeyCode.F12)
+            return 0x70 + (value - (int)KeyCode.F1);
+        if (value >= (int)KeyCode.A && value <= (int)KeyCode.Z)
+            return 'A' + (value - (int)KeyCode.A);
+        if (value >= (int)KeyCode.Alpha0 && value <= (int)KeyCode.Alpha9)
+            return '0' + (value - (int)KeyCode.Alpha0);
+        return 0;
+    }
 }
 
 /// <summary>
