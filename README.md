@@ -6,7 +6,7 @@
 
 简体中文 · [English](README.en.md)
 
-[![框架版本](https://img.shields.io/badge/version-v0.1.11-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
+[![框架版本](https://img.shields.io/badge/version-v0.1.12-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-blue)
 
 </div>
@@ -152,13 +152,13 @@ cd doorstop && build_mingw.bat
 cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
 
 :: 服务端包 / 框架包
-powershell -File packaging\build-server.ps1 -Version 0.1.9
-powershell -File packaging\build-pack.ps1  -Version 0.1.11
+powershell -File packaging\build-server.ps1 -Version 0.1.13
+powershell -File packaging\build-pack.ps1  -Version 0.1.12
 
 :: 一键发布（两仓各自版本号不同，用 -Version / -PackVersion 区分）
-powershell -File packaging\release.ps1 -Version 0.1.9 -PackVersion 0.1.11 ^
-    -ServerNotesFile packaging\notes\server-0.1.9.md ^
-    -PackNotesFile packaging\notes\framework-0.1.11.md -SkipInterop
+powershell -File packaging\release.ps1 -Version 0.1.13 -PackVersion 0.1.12 ^
+    -ServerNotesFile packaging\notes\server-0.1.13.md ^
+    -PackNotesFile packaging\notes\framework-0.1.12.md -SkipInterop
 ```
 
 | 部分 | 位置 | 作用 |
