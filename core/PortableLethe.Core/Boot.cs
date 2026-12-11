@@ -110,7 +110,9 @@ public static class Boot
 
         // start first: the actual port may differ from the configured one when it is taken,
         // and Lethe must be told the port we really listen on (written before plugin load)
-        var port = ServerRunner.EnsureRunning(s.dir, s.entry, cfg, runtimeDir, ct);
+        // Game purpose (the default, spelled out): the server warms the catalog and the two patch
+        // manifests before the client asks, which is several seconds off the "Starting Game" page.
+        var port = ServerRunner.EnsureRunning(s.dir, s.entry, cfg, runtimeDir, ct, ServerPurpose.Game);
         if (port is null)
         {
             Log.Error("服务端未能就绪");

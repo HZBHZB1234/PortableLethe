@@ -150,7 +150,9 @@ public static class Program
             (stage, detail) => Status(Ds.Starting, stage: stage, detail: detail));
         try
         {
-            return ServerRunner.EnsureRunning(dir, entry, cfg, runtime, Cts.Token);
+            // Dashboard purpose: the server skips the startup asset prefetch, because nothing in a
+            // save-editor session is going to ask for the Addressables catalog or the patch manifests.
+            return ServerRunner.EnsureRunning(dir, entry, cfg, runtime, Cts.Token, ServerPurpose.Dashboard);
         }
         finally
         {

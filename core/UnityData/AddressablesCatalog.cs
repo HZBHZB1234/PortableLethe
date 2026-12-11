@@ -8,6 +8,18 @@ internal sealed class BundleLocationInfo
 {
     public string Key { get; init; } = "";
     public string InternalId { get; init; } = "";
+
+    /// <summary>
+    /// The *bundle's* own internal id (its URL for a remote bundle), as opposed to
+    /// <see cref="InternalId"/>, which is the asset's own id when the key is an asset.
+    ///
+    /// This is what the cache inner directory name comes from: the bundle file name's trailing
+    /// 32-hex (`unitsprite_s1_0_assets_all_24c12c....bundle` -> `24c12c...`). For an asset key the
+    /// key itself carries no hex at all, so without this field the only way to find the cached
+    /// bundle was enumerating the cache directory tree.
+    /// </summary>
+    public string BundleInternalId { get; init; } = "";
+
     public string Provider { get; init; } = "";
     public string BundleName { get; init; } = "";   // ABRO.bundle_name == outer cache directory
     public string HashHex { get; init; } = "";      // ABRO.hash (content Hash128), not the file name suffix
@@ -291,6 +303,7 @@ internal sealed class AddressablesCatalog
             {
                 Key = key ?? "",
                 InternalId = internalId ?? "",
+                BundleInternalId = resolved.BundleInternalId,
                 Provider = provider ?? "",
                 BundleName = resolved.BundleName,
                 HashHex = resolved.HashHex,
@@ -303,6 +316,8 @@ internal sealed class AddressablesCatalog
         {
             Key = key ?? "",
             InternalId = internalId ?? "",
+            // The location itself is the bundle, so its id is the bundle's id.
+            BundleInternalId = internalId ?? "",
             Provider = provider ?? "",
             BundleName = options.BundleName,
             HashHex = options.HashHex,
@@ -327,6 +342,7 @@ internal sealed class AddressablesCatalog
                 {
                     Key = ownerKey,
                     InternalId = ReadEncodedString(U32(depOffset + 4), '/') ?? "",
+                    BundleInternalId = ReadEncodedString(U32(depOffset + 4), '/') ?? "",
                     Provider = ReadEncodedString(U32(depOffset + 8), '.') ?? "",
                     BundleName = options.BundleName,
                     HashHex = options.HashHex,

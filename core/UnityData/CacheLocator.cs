@@ -11,27 +11,28 @@ namespace PortableLethe.UnityData;
 /// (e.g. static_s1_0_assets_all_f4948ac0eebe88b6f361caf9d39e2034.bundle -&gt; f4948ac0...),
 /// NOT the AssetBundleRequestOptions.hash (content Hash128).
 ///
-/// The cache can be stale relative to the downloaded catalog (the game keeps bundles of older
-/// builds until it re-downloads), so when the exact inner directory is missing we fall back to any
-/// sibling inner directory of the same outer name that contains a UnityFS __data file.
+/// **Exact match only, deliberately.** There used to be two fallbacks:
+///   1. "stale sibling": when the exact inner directory was missing, any other inner directory of
+///      the same outer name whose __data looked like UnityFS was accepted (a previous build's copy
+///      of the same bundle group);
+///   2. "root-wide scan": when nothing was found at all, the whole cache root was walked and every
+///      outer directory probed for the known suffixes.
+/// Both are gone (2026-12-11). They cost O(whole cache) per miss - a single picture whose bundle
+/// was never downloaded measured 1.8-4.8 s, and the artwork prewarm's ten such pictures burned
+/// 87 s per launch - and every caller already has a fallback that is honest about what happened:
+/// the save editor falls back to its mirror, and the static-data bootstrap keeps the tables it
+/// already extracted (see StaticDataExtractor's "the bundle is not present" path). A miss is now a
+/// miss, and it is cheap.
+///
+/// The inner name has to be derived properly, which is what made the sibling scan look load-bearing:
+/// for a *bundle* key (`unitsprite_..._24c12c....bundle`) the trailing hex is in the key itself,
+/// while for an *asset* key (`Unit_Info/10101_normal_info.png`) it is in the location's
+/// **InternalId** - the bundle's own URL, which the catalog hands us as the dependency's internal
+/// id. `BundleLocationInfo.HashHex` is the content Hash128 and is never the cache directory name.
 /// </summary>
 internal static class CacheLocator
 {
     public const string CacheEnvironmentVariable = "LIMBUS_UNITY_CACHE";
-
-    /// <summary>
-    /// Directory walk used by every cache listing: inaccessible entries are skipped, and the walk
-    /// descends two levels (outer cache name, inner hex dir) so a stale/renamed sibling is found.
-    /// AttributesToSkip is cleared to match the previous non-recursive overload (it also returned
-    /// hidden/system entries).
-    /// </summary>
-    private static readonly EnumerationOptions DirectoryWalk = new()
-    {
-        IgnoreInaccessible = true,
-        RecurseSubdirectories = true,
-        MaxRecursionDepth = 2,
-        AttributesToSkip = 0,
-    };
 
     public static string? GetLocalLowDirectory()
     {
@@ -91,10 +92,21 @@ internal static class CacheLocator
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var suffixes = new List<string>();
-        var keySuffix = ExtractBundleNameSuffix(bundle.Key);
-        if (keySuffix is not null) suffixes.Add(keySuffix);
-        if (IsHex32(bundle.HashHex) && !suffixes.Contains(bundle.HashHex, StringComparer.OrdinalIgnoreCase))
-            suffixes.Add(bundle.HashHex.ToLowerInvariant());
+        void AddSuffix(string? suffix)
+        {
+            if (string.IsNullOrEmpty(suffix)) return;
+            if (!suffixes.Contains(suffix, StringComparer.OrdinalIgnoreCase)) suffixes.Add(suffix);
+        }
+
+        // A bundle key carries the cache inner name itself; an asset key carries it only in the
+        // location's BundleInternalId - the bundle's own URL, which the catalog resolves from the
+        // dependency. Without it an asset key would have no hex at all.
+        AddSuffix(ExtractBundleNameSuffix(bundle.Key));
+        AddSuffix(ExtractBundleNameSuffix(bundle.BundleInternalId));
+        AddSuffix(ExtractBundleNameSuffix(bundle.InternalId));
+        // The content Hash128 is not the directory name, but a hash match means identical bytes, so
+        // probing it costs one File.Exists and can only ever find the right bundle.
+        if (IsHex32(bundle.HashHex)) AddSuffix(bundle.HashHex.ToLowerInvariant());
 
         void AddCandidate(string path)
         {
@@ -113,62 +125,33 @@ internal static class CacheLocator
             }
         }
 
-        string outer = bundle.BundleName;
-        bool outerIsUsableDirName = IsUsableDirectoryName(outer);
+        // A bundle name that cannot be a directory name has no exact location to look at; the old
+        // code used the root-wide scan for that case, which is exactly what was removed. Say so
+        // instead of guessing.
+        if (!IsUsableDirectoryName(bundle.BundleName))
+        {
+            log($"cache: bundle name '{bundle.BundleName}' is not a usable cache directory name; not searched");
+            return results;
+        }
+
+        var outer = bundle.BundleName;
 
         foreach (var root in GetCacheRoots(localLow))
         {
             if (!Directory.Exists(root)) continue;
 
-            if (outerIsUsableDirName)
+            var outerDir = Path.Combine(root, outer);
+            if (!Directory.Exists(outerDir))
             {
-                var outerDir = Path.Combine(root, outer);
-                if (Directory.Exists(outerDir))
-                {
-                    foreach (var suffix in suffixes)
-                        AddCandidate(Path.Combine(outerDir, suffix, "__data"));
-
-                    // Stale-cache fallback: accept any other bundle cached under the same outer name.
-                    foreach (var innerDir in SafeEnumerateDirectories(outerDir))
-                        AddCandidate(Path.Combine(innerDir, "__data"));
-                }
-                else
-                {
-                    log($"cache: outer directory '{outer}' not found under '{root}'");
-                }
+                log($"cache: outer directory '{outer}' not found under '{root}'");
+                continue;
             }
 
-            // Last resort (also covers non-hex bundle names): scan the root for the known suffixes.
-            if (results.Count == 0)
-            {
-                foreach (var outerDir in SafeEnumerateDirectories(root))
-                {
-                    foreach (var suffix in suffixes)
-                        AddCandidate(Path.Combine(outerDir, suffix, "__data"));
-                }
-            }
+            foreach (var suffix in suffixes)
+                AddCandidate(Path.Combine(outerDir, suffix, "__data"));
         }
 
         return results;
-    }
-
-    private static IEnumerable<string> SafeEnumerateDirectories(string path)
-    {
-        try
-        {
-            // IgnoreInaccessible replaces the old "try { } catch { empty }" around the enumerator:
-            // denied subdirectories are skipped individually instead of dropping the whole listing.
-            return Directory.EnumerateDirectories(path, "*", DirectoryWalk)
-                            .OrderBy(p => p, StringComparer.Ordinal);
-        }
-        catch (IOException)
-        {
-            return Array.Empty<string>();
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return Array.Empty<string>();
-        }
     }
 
     public static bool IsHex32(string? value)

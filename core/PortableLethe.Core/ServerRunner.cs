@@ -231,8 +231,12 @@ public static class ServerRunner
     }
 
     /// <summary>Ensures a healthy server is listening; returns the port it listens on.</summary>
+    /// <param name="purpose">
+    /// Told to the server as <c>PORTABLELETHE_SERVER_PURPOSE</c>: a game launch warms the catalog and
+    /// patch manifests at startup, a dashboard-only session does not (nothing would ask for them).
+    /// </param>
     public static int? EnsureRunning(string serverDir, string entry, LauncherConfig cfg, string? runtimeDir,
-                                     CancellationToken ct)
+                                     CancellationToken ct, ServerPurpose purpose = ServerPurpose.Game)
     {
         // deterministic: never reuse a server started by an earlier session (its package
         // may have been replaced since); restarting costs ~1s and removes a whole class
@@ -274,6 +278,9 @@ public static class ServerRunner
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
         psi.Environment["STATIC_DATA_DIR"] = Paths.StaticDir;
         psi.Environment["PORTABLELETHE_ROOT"] = Paths.Root;
+        // Why this process exists: a game launch warms the Addressables catalog and the two patch
+        // manifests at startup, a dashboard-only host does not (see AssetPrefetch).
+        psi.Environment[ServerPurposeText.EnvVar] = purpose.ToWire();
         psi.Environment["MOD_FILES_DIR"] = Paths.PluginsDir;
         // The account database must outlive the server package. The server's default puts it
         // under its own (versioned) directory, so every package update used to start from an
