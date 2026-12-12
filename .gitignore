@@ -44,6 +44,9 @@ _deploy_backup/
 # staged publish output waiting to be copied into the game directory
 _deploy_stage/
 
-# test-fixture plugin build outputs (tools/official-probe)
+# test-fixture plugin build outputs
 tools/**/bin/
 tools/**/obj/
+
+# private notes that are deliberately kept out of the public docs
+_private/
