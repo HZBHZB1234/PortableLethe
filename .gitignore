@@ -12,8 +12,8 @@ core/PortableLethe.Core.Tests/obj/
 packaging/out/
 packaging/dist/
 
-# doorstop is a separate fork repo (HZBHZB1234/UnityDoorstop); wired as a submodule later
-doorstop/
+# doorstop is a separate fork repo (HZBHZB1234/UnityDoorstop); its source is
+# vendored under doorstop/ so the framework can be built from this repository.
 
 # component repos keep their own history
 server/
@@ -38,6 +38,9 @@ _analysis/
 
 # inbound support bundles (user logs etc.), kept out of history
 _incoming_*/
+
+# local dev instance: frontend previews, sparse checkouts, screenshots
+.local/
 
 # local deployment backups (previous winhttp.dll / patchers before a dev deploy)
 _deploy_backup/
