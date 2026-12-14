@@ -3,7 +3,7 @@
 #   powershell -File packaging\build-pack.ps1 [-GameDir <path>] [-OutDir <path>] [-Version 0.1.0]
 #
 # The pack contains ONLY the framework layer:
-#   winhttp.dll (our doorstop), doorstop_config.ini, dotnet/, BepInEx/{core,config,patchers,unity-libs},
+#   winhttp.dll (our doorstop), icon.ico, doorstop_config.ini, dotnet/, BepInEx/{core,config,patchers,unity-libs},
 #   PortableLethe/{launcher.json, i18n, host}
 #
 # Deliberately excluded (fetched/generated at runtime):
@@ -93,6 +93,14 @@ New-Item -ItemType Directory -Force -Path $staging | Out-Null
 
 # 1. doorstop
 Copy-Item $DoorstopDll (Join-Path $staging "winhttp.dll") -Force
+# 1b. project icon: the start page and the settings view draw it in the header
+#     (limbus_draw.c loads it from next to the DLL) and use it as the window icon.
+$iconSrc = Join-Path $here "..\icon\icon.ico"
+if (Test-Path $iconSrc) {
+    Copy-Item $iconSrc (Join-Path $staging "icon.ico") -Force
+} else {
+    Write-Warning "icon.ico not found at $iconSrc; the launcher will fall back to a plain mark"
+}
 
 # 2. BepInEx framework (no plugins, no generated interop, no caches)
 Copy-Tree (Join-Path $GameDir "BepInEx\core") (Join-Path $staging "BepInEx\core")
