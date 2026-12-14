@@ -38,6 +38,7 @@ Limbus Company 是强制联网的在线游戏。正常的Lethe私服的做法是
 Limbus Company\
   LimbusCompany.exe          ← 原有
   winhttp.dll                ← 启动器（我们的 Doorstop fork）
+  icon.ico                   ← 启动页 / 设置页的项目图标
   doorstop_config.ini
   dotnet\                    ← BepInEx 宿主用的 CoreCLR
   BepInEx\                   ← core / unity-libs / config / patchers / plugins
