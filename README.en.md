@@ -38,6 +38,7 @@ The game directory looks like this afterwards:
 Limbus Company\
   LimbusCompany.exe          ← untouched
   winhttp.dll                ← the launcher (our Doorstop fork)
+  icon.ico                   ← project icon drawn by the start page / settings view
   doorstop_config.ini
   dotnet\                    ← CoreCLR used by the BepInEx host
   BepInEx\                   ← core / unity-libs / config / patchers / plugins
