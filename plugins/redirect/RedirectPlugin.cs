@@ -54,17 +54,20 @@ internal static class RedirectLog
 public sealed class RedirectPlugin : BasePlugin
 {
     public const string Guid = "portablelethe.redirect";
-    public const string Version = "0.3.0";
+    public const string Version = "0.4.0";
 
     private static Harmony _harmony;
 
+#if !COMMUNITY
     /// <summary>Set by the doorstop when the start page picked "official + mods" (see PortableLethe.Core.LaunchMode).</summary>
     private static bool IsOfficialLaunch() =>
         string.Equals(Environment.GetEnvironmentVariable("PORTABLELETH_LAUNCH_MODE")?.Trim(),
                       "official", StringComparison.OrdinalIgnoreCase);
+#endif
 
     public override void Load()
     {
+#if !COMMUNITY
         /* Belt and braces: this plugin belongs to BepInEx\plugins, which an official+mods launch
          * never scans. If someone copies it into PortableLethe\official (or the plugin directory
          * switch ever fails in a way that still gets us here), doing nothing is the only safe
@@ -75,6 +78,7 @@ public sealed class RedirectPlugin : BasePlugin
                 "[redirect] 官服 + 模组模式：本插件不适用于官服，已停用（它应该放在 BepInEx\\plugins\\）");
             return;
         }
+#endif
 
         var port = ServerPort.Resolve();
         UrlPatch.Port = port;
@@ -99,6 +103,9 @@ public sealed class RedirectPlugin : BasePlugin
                     + $"其它外网请求：{(UrlPatch.BlockUnknownHosts ? "阻断" : "放行")}，"
                     + $"资源代理：{(UrlPatch.AssetBundleProxy ? "开" : "关")}，"
                     + $"网络可达性：{(PluginConfig.ForceLocalReachability ? "固定为局域网" : "跟随系统")}）");
+#if COMMUNITY
+        RedirectLog.Info("[redirect] 社区版：不改写官服以外的任何目标，未知主机一律阻断，资源只走本机私服");
+#endif
 
         // The panel needs a way in from inside the game: the server is only alive while this
         // process is, so alt-tabbing to a browser is the whole workflow. Failure is only a log
@@ -313,6 +320,15 @@ internal static class PluginConfig
         {
             // unreadable or malformed: the defaults above are what the launcher itself would use
         }
+
+#if COMMUNITY
+        /* These two have no business being switchable in the community build. Letting an unknown
+         * host through, or letting bundle requests bypass the local server, is precisely the path
+         * that ends at Project Moon's CDN - the one thing this artifact promises not to have. The
+         * rest of the file (reachability, hotkey) is still honoured. */
+        result.blockUnknownHosts = true;
+        result.assetBundleProxy = true;
+#endif
 
         return result;
     }

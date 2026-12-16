@@ -188,6 +188,38 @@ public static class Http
         }
     }
 
+    /// <summary>
+    /// Streams the body of an already-sent response into <paramref name="path"/> and reports the
+    /// running byte count. Unlike <see cref="DownloadAsync"/> this does no resume and no
+    /// replacement: the caller owns the path (a <c>.tmp</c> sibling, normally) and decides when
+    /// the file is complete enough to be moved into place.
+    ///
+    /// The response was requested with <see cref="HttpCompletionOption.ResponseHeadersRead"/>, so
+    /// nothing is buffered: a 17 MB mod costs one 64 KB buffer instead of 17 MB of process memory,
+    /// and progress is reported while it arrives rather than after it is all here.
+    /// </summary>
+    public static async Task<long> SaveContentAsync(HttpResponseMessage response, string path,
+                                                    IProgress<long>? progress, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using var target = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None,
+                                                1 << 16, useAsync: true);
+
+        var buffer = new byte[1 << 16];
+        long done = 0;
+        int read;
+        while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        {
+            await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            done += read;
+            progress?.Report(done);
+        }
+
+        await target.FlushAsync(ct).ConfigureAwait(false);
+        return done;
+    }
+
     /// <summary>Drops a half-downloaded file so the next attempt starts clean (bad content).</summary>
     public static void DiscardPartial(string dest)
     {
@@ -213,6 +245,66 @@ public static class Http
             last = bucket;
             Log.Info($"{label} {bucket}%");
         });
+    }
+
+    /// <summary>
+    /// Progress sink for a byte stream (values are BYTES, unlike <see cref="Percent"/> which takes
+    /// a percentage): one line per 10%, plus a line every few seconds when a 10% step takes
+    /// longer, so a slow channel still shows movement. The average speed is measured from the
+    /// start of the transfer, which is what a player reads as "how fast is this going".
+    ///
+    /// <paramref name="total"/> may be -1 (chunked answer). It is only a display value: with
+    /// automatic decompression the advertised Content-Length is the compressed size, so the
+    /// percentage is clamped instead of trusted.
+    /// </summary>
+    public static IProgress<long> ByteProgress(string label, long total) =>
+        new InlineProgress(new ByteProgressSink(label, total).Report);
+
+    /// <summary>Human-readable size for progress lines: "16.0 MB", "812 KB".</summary>
+    public static string Size(long bytes) => bytes switch
+    {
+        >= 1 << 30 => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.00} GB",
+        >= 1 << 20 => $"{bytes / 1024.0 / 1024.0:0.0} MB",
+        _ => $"{bytes / 1024.0:0} KB",
+    };
+
+    private sealed class ByteProgressSink
+    {
+        private static readonly TimeSpan MaxSilence = TimeSpan.FromSeconds(3);
+
+        private readonly string _label;
+        private readonly long _total;
+        private readonly Stopwatch _watch = Stopwatch.StartNew();
+        private int _next = 10;
+        private long _lastBytes;
+        private TimeSpan _lastLine;
+
+        public ByteProgressSink(string label, long total)
+        {
+            _label = label;
+            _total = total;
+        }
+
+        public void Report(long done)
+        {
+            var elapsed = _watch.Elapsed;
+            var percent = _total > 0 ? (int)Math.Min(100, done * 100 / _total) : -1;
+
+            var byPercent = percent >= _next;
+            var byTime = elapsed - _lastLine >= MaxSilence && done > _lastBytes;
+            if (!byPercent && !byTime) return;
+
+            if (byPercent) _next = (percent / 10 + 1) * 10;
+            _lastLine = elapsed;
+            _lastBytes = done;
+
+            var speed = elapsed.TotalSeconds >= 2 && done >= 256 * 1024
+                ? $"，平均 {done / 1024.0 / elapsed.TotalSeconds:0} KB/s"
+                : "";
+            var size = _total > 0 ? $"{Size(done)}/{Size(_total)}" : Size(done);
+            var percentText = percent >= 0 ? $" {percent}%" : "";
+            Log.Info($"{_label}{percentText}（{size}{speed}）");
+        }
     }
 
     private sealed class InlineProgress : IProgress<long>

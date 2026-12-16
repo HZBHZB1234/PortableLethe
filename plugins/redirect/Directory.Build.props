@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- Same reason as core\Directory.Build.props: the community flavor needs its own obj\ tree,
+       and that has to be decided before Microsoft.Common.props is imported. -->
+  <PropertyGroup>
+    <Artifact Condition="'$(Artifact)'==''">framework</Artifact>
+    <Community Condition="'$(Artifact)'=='community'">true</Community>
+    <BaseIntermediateOutputPath Condition="'$(Community)'=='true'">obj\community\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+</Project>

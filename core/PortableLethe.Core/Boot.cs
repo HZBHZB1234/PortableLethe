@@ -12,12 +12,18 @@ public static class Boot
         /* Official + mods: nothing of the private pipeline may run (no runtime install, no
          * server update/start, no mod sync, no Lethe.cfg rewrite). The patcher handles that
          * launch itself - it is the only side that can move BepInEx's plugin directory - so
-         * this is a guard, not the entry point. */
+         * this is a guard, not the entry point.
+         *
+         * Not compiled into the community artifact: there is no launcher there to ask for an
+         * official launch, and leaving the guard in would mean shipping a branch that skips this
+         * pipeline on the strength of an environment variable. */
+#if !COMMUNITY
         if (LaunchMode.IsOfficial)
         {
             Log.Info("官服 + 模组模式：跳过私服流水线（由 patcher 处理）");
             return;
         }
+#endif
 
         Paths.Initialize();
         Log.Initialize(Path.Combine(Paths.LogsDir, "boot.log"));
@@ -127,5 +133,14 @@ public static class Boot
         // a token in LETHE_TOKEN is what keeps Lethe from opening a browser window
         var token = LetheAuth.FetchToken(port.Value);
         LetheConfig.Ensure(port.Value, haveToken: token is not null);
+
+#if COMMUNITY
+        /* The community build promises the game never asks Project Moon for anything. The client
+         * passes `AssetFetchMode=private`, but a shared, auto-updated server package may be older
+         * than that value - and the old code would fall back to the official CDN for the two
+         * patch-manifest buckets. So the answer is verified, last, after the server is known to
+         * be healthy and before BepInEx scans plugins. */
+        ServerPolicy.RequirePrivateAssets(port.Value);
+#endif
     }
 }

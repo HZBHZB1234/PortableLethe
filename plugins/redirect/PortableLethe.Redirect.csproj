@@ -8,11 +8,27 @@
     <Nullable>disable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <!-- community: the two-file artifact for the Lethe community. Only the defaults and the
+         "official launch" guard change - the rewriting rules are the whole point and stay. -->
+    <Artifact Condition="'$(Artifact)'==''">framework</Artifact>
+    <Community Condition="'$(Artifact)'=='community'">true</Community>
+    <DefineConstants Condition="'$(Community)'=='true'">$(DefineConstants);COMMUNITY</DefineConstants>
+    <VersionSuffix Condition="'$(Community)'=='true'">community</VersionSuffix>
+    <!-- Separate intermediate/output trees: the two flavors build the same project with
+         different Compile items, and sharing obj\ leaves stale file lists behind. -->
+    <OutputPath Condition="'$(Community)'=='true'">bin\community\</OutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
     <!-- The game install supplies the BepInEx core and the generated interop assemblies. -->
     <GameDir Condition="'$(GameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Limbus Company</GameDir>
     <BepInExCore>$(GameDir)\BepInEx\core</BepInExCore>
     <Interop>$(GameDir)\BepInEx\interop</Interop>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The artifact this binary is: the egress audit and the logs read it back. -->
+    <AssemblyMetadata Include="Artifact" Value="$(Artifact)" />
+  </ItemGroup>
 
   <ItemGroup>
     <Reference Include="BepInEx.Core">

@@ -295,6 +295,8 @@ public static class ServerRunner
         psi.Environment["AssetFetchMode"] = cfg.AssetFetchMode;
         if (!string.IsNullOrWhiteSpace(cfg.AssetCdnBase))
             psi.Environment["AssetCdnBase"] = cfg.AssetCdnBase;
+        if (!string.IsNullOrWhiteSpace(cfg.AssetCdnMap))
+            psi.Environment["AssetCdnMap"] = cfg.AssetCdnMap;
         if (!string.IsNullOrWhiteSpace(cfg.AssetCdnHeader))
             psi.Environment["AssetCdnHeader"] = cfg.AssetCdnHeader;
         if (!string.IsNullOrEmpty(runtimeDir))

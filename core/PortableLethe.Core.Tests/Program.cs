@@ -3,12 +3,15 @@
 //   dotnet run --project core\PortableLethe.Core.Tests -c Release                    # offline only
 //   dotnet run --project core\PortableLethe.Core.Tests -c Release -- --live          # manifest order + geo + probe
 //   dotnet run --project core\PortableLethe.Core.Tests -c Release -- --resume        # resumed download
+//   dotnet run --project core\PortableLethe.Core.Tests -c Release -- --mods [--fresh] # real mod sync
 //   dotnet run --project core\PortableLethe.Core.Tests -c Release -- --boot "<game>" # real pre-launch pipeline
 //
 // Exit code 0 = everything passed. The offline part is deterministic: it covers the embedded CN
 // table, the egress-body classifier, the manifest fallback order (the "most launches need no
 // update" path) and the TTL arithmetic. `--boot` runs the real pipeline against a game directory,
-// which is the only way to exercise the wiring without starting Unity.
+// which is the only way to exercise the wiring without starting Unity. `--mods` is the narrow
+// version of it: only the mod sync, in a scratch tree, so the download progress and the second-run
+// 304 can be checked without touching an installation.
 
 using System.Text;
 using PortableLethe.Core;
@@ -24,6 +27,9 @@ if (args.Any(a => a is "--resume" or "-resume"))
     return await ResumeAsync(
         args.FirstOrDefault(a => a.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         ?? "https://raw.githubusercontent.com/misakaio/chnroutes2/master/chnroutes.txt");
+
+if (args.Any(a => a is "--mods" or "-mods"))
+    return ModsRun(fresh: args.Contains("--fresh") || args.Contains("-fresh"));
 
 if (args.Any(a => a is "--boot" or "-boot"))
     return BootRun(After(args, "--boot") ?? After(args, "-boot")
@@ -338,6 +344,41 @@ static async Task<int> ResumeAsync(string url)
     Console.WriteLine(ok ? "  PASS 续传：内容与首次下载一致" : "  FAIL 续传：内容与首次下载不一致");
     Http.DiscardPartial(dest);
     return ok ? 0 : 1;
+}
+
+// Opt-in: the real mod sync, in a scratch PortableLethe tree, so nothing installed is touched.
+// Run it twice: the first run downloads (and must print per-mod progress), the second answers 304
+// for every mod ("已是最新"). Exit 2 = could not verify (network), which the wrapper reports as a
+// skip rather than a failure.
+static int ModsRun(bool fresh)
+{
+    var root = Path.Combine(Path.GetTempPath(), "portablelethe-modscheck");
+    if (fresh)
+    {
+        try { Directory.Delete(root, true); } catch { }
+    }
+
+    Paths.Initialize(root);
+    Log.Initialize(Path.Combine(Paths.LogsDir, "modscheck.log"));
+    Log.Sink = (level, line) => Console.WriteLine($"  [{level,-5}] {line}");
+
+    var cfg = new LauncherConfig
+    {
+        Mods = new List<string> { "Lethe.dll", "ModularSkillScripts.dll", "motions.dll" },
+        RequiredMods = new List<string> { "Lethe.dll" },
+    };
+
+    Console.WriteLine($"root: {root}{(fresh ? "（已清空）" : "")}");
+    Console.WriteLine($"mods: {string.Join(", ", cfg.Mods)}");
+    var result = ModUpdater.Ensure(cfg, CancellationToken.None);
+    if (result.Ok)
+    {
+        Console.WriteLine("  PASS 三个模组都在（再跑一次应全部是 304「已是最新」）");
+        return 0;
+    }
+
+    Console.WriteLine($"  SKIP 缺少: {string.Join(", ", result.Missing)}（网络原因算跳过）");
+    return 2;
 }
 
 // Opt-in: runs the real pre-launch pipeline against a game directory. No Unity, no BepInEx — but

@@ -1,0 +1,20 @@
+<Project>
+
+  <!--
+    The community artifact and the framework artifact are built from the same sources with
+    different Compile items, so they must not share an intermediate directory: obj\ holds the
+    generated AssemblyInfo and the file lists, and a shared tree makes the second build reuse the
+    first one's (this is exactly how a framework build leaked PortableLethe.Core.dll into the
+    community output).
+
+    It has to be decided here rather than in the .csproj: `BaseIntermediateOutputPath` is read by
+    Microsoft.Common.props before a project body is evaluated (MSB3539). `Artifact` arrives as a
+    global property (`dotnet build -p:Artifact=community`), so it is visible already.
+  -->
+  <PropertyGroup>
+    <Artifact Condition="'$(Artifact)'==''">framework</Artifact>
+    <Community Condition="'$(Artifact)'=='community'">true</Community>
+    <BaseIntermediateOutputPath Condition="'$(Community)'=='true'">obj\community\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+
+</Project>

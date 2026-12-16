@@ -28,8 +28,16 @@ public sealed class LauncherConfig
     /// Manifest describing the framework (launcher) package itself. Also used by the native
     /// start page, which does the version check/download/extraction on its own.
     /// </summary>
+#if COMMUNITY
+    /// <remarks>
+    /// Empty: this artifact has no native launcher to update, and no self-update path at all.
+    /// Keeping the URL out of the binary is also what makes the egress audit meaningful.
+    /// </remarks>
+    public string FrameworkManifestUrl { get; set; } = "";
+#else
     public string FrameworkManifestUrl { get; set; } =
         "https://github.com/HZBHZB1234/PortableLethe/releases/latest/download/framework-manifest.json";
+#endif
 
     /// <summary>
     /// "on" (default) or "off": whether the start page checks for a newer framework at launch.
@@ -62,10 +70,28 @@ public sealed class LauncherConfig
         !string.Equals((ServerUpdateMode ?? "").Trim(), "off", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Base URL for the few common mods pulled from the Lethe cloud.</summary>
+#if COMMUNITY
+    /// <remarks>
+    /// Empty here, and not read by any path this build compiles: the artifact carries no mod
+    /// cloud at all, so a reviewer scanning it finds only the asset mirror and the release hosts.
+    /// </remarks>
+    public string ModsBaseUrl { get; set; } = "";
+#else
     public string ModsBaseUrl { get; set; } = "https://api.lethelc.site/";
+#endif
 
     /// <summary>Mod file names to keep in sync. Empty file name disables sync.</summary>
+#if COMMUNITY
+    /// <remarks>
+    /// Always empty here: the community artifact does no mod sync at all. The client it is
+    /// installed into is the Lethe client, whose own updater owns those files - and replacing
+    /// Lethe.dll from here would invalidate the reflection the redirect plugin patches
+    /// (it matches one exact Lethe build).
+    /// </remarks>
+    public List<string> Mods { get; set; } = new();
+#else
     public List<string> Mods { get; set; } = new() { "Lethe.dll", "ModularSkillScripts.dll", "motions.dll" };
+#endif
 
     /// <summary>
     /// Diagnostic switch: force the Discord empty-SNI channel even when the normal path works.
@@ -87,7 +113,12 @@ public sealed class LauncherConfig
     /// missing after the sync attempt, the launch is refused with a message instead of
     /// dropping the player into a game that cannot log in.
     /// </summary>
+#if COMMUNITY
+    /// <remarks>Empty here: nothing is required from the network, and nothing is downloaded.</remarks>
+    public List<string> RequiredMods { get; set; } = new();
+#else
     public List<string> RequiredMods { get; set; } = new() { "Lethe.dll" };
+#endif
 
     /// <summary>auto | proxy | direct</summary>
     public string AccelMode { get; set; } = "auto";
@@ -102,6 +133,14 @@ public sealed class LauncherConfig
     /// but no country, the embedded CN route table decides. This only orders candidates: a wrong
     /// or missing answer costs a few seconds, never a launch.
     /// </summary>
+#if COMMUNITY
+    /// <remarks>
+    /// Empty in the community build: those six endpoints are third-party telemetry this artifact
+    /// has no reason to contact. The order then falls back to "mirror first, direct as backup"
+    /// (Router.PlanFor treats an unknown verdict as China-like), which is the safe direction here.
+    /// </remarks>
+    public List<string> GeoEndpoints { get; set; } = new();
+#else
     public List<string> GeoEndpoints { get; set; } = new()
     {
         "https://myip.ipip.net",
@@ -111,6 +150,7 @@ public sealed class LauncherConfig
         "https://ipwho.is/",
         "https://api.ip.sb/geoip",
     };
+#endif
 
     /// <summary>Per-source budget for the country lookup; sources run concurrently.</summary>
     public int GeoTimeoutSeconds { get; set; } = 4;
@@ -162,15 +202,34 @@ public sealed class LauncherConfig
     /// <summary>
     /// What the local server does when the game asks for an asset this machine does not have:
     /// "cdn" (default) fetches it from the official CDN and streams it through, "local" answers
-    /// 404 so nothing but the mod list ever leaves the machine.
+    /// 404 so nothing but the mod list ever leaves the machine, and "private" only ever talks to
+    /// the configured private mirror (`AssetCdnBase` / `AssetCdnMap`) and answers 404 rather than
+    /// falling back to Project Moon. The community build defaults to "private"; see docs/10.
     /// </summary>
+#if COMMUNITY
+    public string AssetFetchMode { get; set; } = "private";
+#else
     public string AssetFetchMode { get; set; } = "cdn";
+#endif
 
     /// <summary>
     /// Where a missing asset is fetched from in "cdn" mode. Point it at a mirror when the
-    /// official CDN is unreachable.
+    /// official CDN is unreachable. In "private" mode this IS the upstream (and must not be an
+    /// official host, or the server refuses to start).
     /// </summary>
+#if COMMUNITY
+    public string AssetCdnBase { get; set; } = "https://assets.lethelc.site";
+#else
     public string AssetCdnBase { get; set; } = "https://download.limbuscompanycdn.org";
+#endif
+
+    /// <summary>
+    /// Per-bucket upstream overrides for "private" mode: `host=base;host=base`. The community
+    /// mirror carries the Addressables bucket only, so the two patch-manifest buckets can be
+    /// pointed elsewhere (or served from `state\aacache\files`). Empty = every bucket uses
+    /// <see cref="AssetCdnBase"/>.
+    /// </summary>
+    public string AssetCdnMap { get; set; } = "";
 
     /// <summary>
     /// Value sent as X-Requested-With when fetching a missing asset: the CDN answers 403 to

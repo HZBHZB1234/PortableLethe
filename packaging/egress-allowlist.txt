@@ -1,0 +1,49 @@
+# What the community artifact of PortableLethe may and may not reach.
+#
+# Read by tools/audit-egress.ps1. Every http(s) literal found in the built DLLs must match an
+# `ok` line, and nothing may match a `ban` line - so a new endpoint cannot be introduced without
+# editing this file, which is the point: the list is the promise, and it is reviewable.
+#
+# Format:
+#   ban <substring>   must not appear in the binary at all
+#   ok  <substring>   allowed, with the reason on the same line after '#'
+
+# ---------------------------------------------------------------- must never appear
+# Project Moon. The whole artifact is built so that no request of the game can reach these.
+ban https://download.limbuscompanycdn.org      # official Addressables bucket
+ban https://downloadfmod.limbuscompanycdn.org  # official FMOD patch manifest bucket
+ban https://downloadcommon.limbuscompanycdn.org # official localize patch manifest bucket
+ban https://d7g8h56xas73g.cloudfront.net       # the older spelling of the same content
+ban https://notice.limbuscompanyapi.com        # official notice/API host
+# Third-party services the framework flavor uses but the community artifact does not need.
+ban https://myip.ipip.net
+ban https://www.cloudflare.com/cdn-cgi/trace
+ban https://api.country.is/
+ban https://ipinfo.io/
+ban https://ipwho.is/
+ban https://api.ip.sb/
+ban https://doh.pub/
+ban https://cdn.discordapp.com
+
+# ---------------------------------------------------------------- allowed
+# Rewrite matchers only: these host names appear so the plugin can recognise a request that is on
+# its way to Project Moon and move it to 127.0.0.1. They are never a request target, and the
+# server refuses to use them as an upstream (AssetFetchMode=private).
+ok limbuscompanycdn.org
+ok limbuscompanyapi.com
+ok cloudfront.net
+# The community distribution's own server and mirror (the private upstream).
+ok https://api.lethelc.site
+ok https://assets.lethelc.site
+# The framework's own release endpoints: the server package and the ASP.NET Core runtime are
+# fetched from here on purpose (a community install has no other source for them).
+ok https://github.com/HZBHZB1234/OpenLethe
+ok https://github.com/HZBHZB1234/PortableLethe
+ok https://github.com/HZBHZB1234
+ok https://gh-proxy.org
+ok https://ghfast.top
+ok https://raw.githubusercontent.com/
+ok https://dotnetcli.azureedge.net
+ok https://builds.dotnet.microsoft.com
+# Everything the game itself talks to is this machine.
+ok http://127.0.0.1

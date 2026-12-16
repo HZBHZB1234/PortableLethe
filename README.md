@@ -6,7 +6,7 @@
 
 简体中文 · [English](README.en.md)
 
-[![框架版本](https://img.shields.io/badge/version-v0.1.12-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
+[![框架版本](https://img.shields.io/badge/version-v0.1.14-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-blue)
 
 </div>
@@ -136,13 +136,16 @@ cd doorstop && build_mingw.bat
 cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
 
 :: 服务端包 / 框架包
-powershell -File packaging\build-server.ps1 -Version 0.1.13
-powershell -File packaging\build-pack.ps1  -Version 0.1.12
+powershell -File packaging\build-server.ps1 -Version 0.1.15
+powershell -File packaging\build-pack.ps1  -Version 0.1.14
+
+:: 社区版（两文件，发给 Lethe 社区）：BepInEx\patchers + BepInEx\plugins 各一个 DLL
+powershell -File packaging\build-community.ps1 -Version 0.1.14
 
 :: 一键发布（两仓各自版本号不同，用 -Version / -PackVersion 区分）
-powershell -File packaging\release.ps1 -Version 0.1.13 -PackVersion 0.1.12 ^
-    -ServerNotesFile packaging\notes\server-0.1.13.md ^
-    -PackNotesFile packaging\notes\framework-0.1.12.md -SkipInterop
+powershell -File packaging\release.ps1 -Version 0.1.15 -PackVersion 0.1.14 ^
+    -ServerNotesFile packaging\notes\server-0.1.15.md ^
+    -PackNotesFile packaging\notes\framework-0.1.14.md -SkipInterop
 ```
 
 | 部分 | 位置 | 作用 |
@@ -153,6 +156,26 @@ powershell -File packaging\release.ps1 -Version 0.1.13 -PackVersion 0.1.12 ^
 | 预加载挂钩 | `core/PortableLethe.Patcher` | BepInEx preloader patcher，在插件加载**之前**跑核心（新模组当次生效） |
 | 请求改写 | `plugins/redirect` | 改写游戏发出的 HTTP 请求（服务器清单 / API / 资源都指向本机）；游戏内 Ctrl+9 打开面板 |
 | 打包 / 测试 | `packaging/` `tools/` | 出包、发布；端到端与自更新真机验证脚本 |
+
+### 社区版（第二种发行形态）
+
+给 Lethe 社区发的版本**不是**这个框架包，而是两个文件：
+
+```
+BepInEx\patchers\PortableLethe.Patcher.dll    ← Core 源码编进同一程序集
+BepInEx\plugins\PortableLethe.Redirect.dll
+```
+
+装进用户**已有的**标准 Lethe 私服客户端即可（不需要 `winhttp.dll`、启动页、自带 BepInEx 或 `dotnet\`），
+把请求改到本机私服，从而保留「能装服务端模组」的价值。它**没有官服启动路径**（发行物里没有宿主），
+也**不回源官方 CDN**：默认 `AssetFetchMode=private`，资源只走私服镜像，服务端不在该模式下启动时
+客户端会拒绝进游戏。
+
+- 构建：`powershell -File packaging\build-community.ps1 -Version 0.1.14`（`-p:Artifact=community` 是唯一的开关，
+  默认仍是 framework，行为不变）；出包前 `tools\audit-egress.ps1` 是**闸门**，红则不打包。
+- 设计与边界（含 Lethe 社区站逻辑的实测结论）：[`docs/10-社区版.md`](docs/10-社区版.md)
+- 自查：`pwsh -File tools\audit-egress.ps1`（二进制里所有 http 字面量必须命中白名单）。
+
 
 ## 许可与免责
 

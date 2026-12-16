@@ -6,6 +6,11 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 
+// The community artifact does no mod sync, so the Discord fallback channel (and its DoH lookup) is
+// not part of it: the only network it may use is the private mirror and the framework's own
+// release endpoints. Keeping the code out of the binary is also what the egress audit checks.
+#if !COMMUNITY
+
 namespace PortableLethe.Core;
 
 /// <summary>
@@ -63,23 +68,28 @@ public static class DiscordCdn
         uri.Host.EndsWith("discordapp.com", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Downloads <paramref name="signedUrl"/> through the empty-SNI channel.</summary>
-    public static bool TryDownload(string signedUrl, string dest, Action<string> log)
+    public static bool TryDownload(string signedUrl, string dest, Action<string> log, string label = "")
     {
+        // One place adds the channel tag and the mod name, so every line below - including the
+        // per-lane diagnostics - is attributable to the file being fetched.
+        void Say(string message) =>
+            log(label.Length == 0 ? $"[discord] {message}" : $"[discord] {label} {message}");
+
         if (!Uri.TryCreate(signedUrl, UriKind.Absolute, out var uri))
         {
-            log($"[discord] 无效地址: {signedUrl}");
+            Say($"无效地址: {signedUrl}");
             return false;
         }
 
-        var addresses = ResolveAddresses(log);
+        var addresses = ResolveAddresses(Say);
         if (addresses.Length == 0) return false;
 
         var tmp = dest + ".tmp";
         try
         {
-            var total = ProbeSize(uri, addresses, log);
+            var total = ProbeSize(uri, addresses, Say);
             if (total <= 0) return false;
-            log($"[discord] 直连 {CdnHost}（空 SNI，{addresses.Length} 个 anycast IP，{total / 1024} KB）");
+            Say($"直连 {CdnHost}（空 SNI，{addresses.Length} 个 anycast IP，{Http.Size(total)}）");
 
             var lanes = LaneCount(total);
 
@@ -93,12 +103,12 @@ public static class DiscordCdn
                                                    FileShare.ReadWrite, bufferSize: 1))
                 {
                     stream.SetLength(total);
-                    DownloadLanes(uri, addresses, stream.SafeFileHandle, total, lanes, log);
+                    DownloadLanes(uri, addresses, stream.SafeFileHandle, total, lanes, Say);
                 }
 
                 if (File.Exists(dest)) File.Delete(dest);
                 File.Move(tmp, dest);
-                log($"[discord] 下载完成: {total / 1024} KB");
+                Say($"下载完成: {Http.Size(total)}");
                 return true;
             }
             catch
@@ -109,7 +119,7 @@ public static class DiscordCdn
         }
         catch (Exception ex)
         {
-            log($"[discord] 下载失败: {ex.Message}");
+            Say($"下载失败: {ex.Message}");
             return false;
         }
     }
@@ -195,7 +205,7 @@ public static class DiscordCdn
             catch (Exception ex)
             {
                 last = ex;
-                log($"[discord] {address} 分块 {from}-{to} 失败: {ex.Message}");
+                log($"{address} 分块 {from}-{to} 失败: {ex.Message}");
             }
         }
 
@@ -225,12 +235,12 @@ public static class DiscordCdn
             }
 
             if (list.Count == 0) return KnownFallback(log);
-            log($"[discord] DoH 返回 {list.Count} 个 anycast 地址");
+            log($"DoH 返回 {list.Count} 个 anycast 地址");
             return list.Take(6).ToArray();
         }
         catch (Exception ex)
         {
-            log($"[discord] DoH 解析失败: {ex.Message}");
+            log($"DoH 解析失败: {ex.Message}");
             return KnownFallback(log);
         }
     }
@@ -243,7 +253,7 @@ public static class DiscordCdn
 
     private static string[] KnownFallback(Action<string> log)
     {
-        log($"[discord] DoH 结果不可用（疑似投毒），改用内置 anycast 地址 {KnownAnycast.Length} 个");
+        log($"DoH 结果不可用（疑似投毒），改用内置 anycast 地址 {KnownAnycast.Length} 个");
         return KnownAnycast;
     }
 
@@ -270,7 +280,7 @@ public static class DiscordCdn
             }
             catch (Exception ex)
             {
-                log($"[discord] {address} 探测失败: {ex.Message}");
+                log($"{address} 探测失败: {ex.Message}");
             }
         }
 
@@ -403,11 +413,16 @@ public static class DiscordCdn
             var done = Interlocked.Add(ref _done, bytes);
             lock (_gate)
             {
-                var percent = (int)(done * 100 / _total);
+                // A lane that failed on one address is retried from its start on the next, so the
+                // raw counter can pass the object size. The file itself is written positionally
+                // and stays correct; only the display has to be clamped.
+                var percent = (int)Math.Min(100, done * 100 / _total);
                 if (percent < _next) return;
                 _next = (percent / 10 + 1) * 10;
-                _log($"[discord]   下载中 {percent}%");
+                _log($"下载中 {percent}%（{Http.Size(Math.Min(done, _total))}/{Http.Size(_total)}）");
             }
         }
     }
 }
+
+#endif

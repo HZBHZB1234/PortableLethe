@@ -12,10 +12,48 @@
     <LimbusGameDir Condition="'$(LimbusGameDir)'=='' and '$(LIMBUS_GAME_DIR)'!=''">$(LIMBUS_GAME_DIR)</LimbusGameDir>
     <LimbusGameDir Condition="'$(LimbusGameDir)'==''">C:\Program Files (x86)\Steam\steamapps\common\Limbus Company</LimbusGameDir>
     <BepInExCoreDir Condition="'$(BepInExCoreDir)'==''">$(LimbusGameDir)\BepInEx\core</BepInExCoreDir>
+
+    <!--
+      Two distribution shapes out of one source tree (see docs/10-社区版.md):
+
+        framework (default)  what this repo has always shipped: winhttp.dll + its own BepInEx + a
+                             portable runtime, and a start page that offers official/private.
+        community            the two-file artifact for the Lethe community: one DLL in
+                             BepInEx\patchers, dropped into a client that already has BepInEx. The
+                             core sources compile into this assembly (so "one patcher" really is one
+                             file), the defaults carry no official-CDN upstream, and there is no mod
+                             sync at all.
+
+      `-p:Artifact=community` is the whole switch; the two projects that matter read the same word.
+      The server is deliberately NOT part of it: its package is updated automatically from one
+      release line, so "no official fallback" is a runtime mode there (AssetFetchMode=private).
+    -->
+    <Artifact Condition="'$(Artifact)'==''">framework</Artifact>
+    <Community Condition="'$(Artifact)'=='community'">true</Community>
+    <DefineConstants Condition="'$(Community)'=='true'">$(DefineConstants);COMMUNITY</DefineConstants>
+    <VersionSuffix Condition="'$(Community)'=='true'">community</VersionSuffix>
+    <!-- Separate intermediate/output trees: the two flavors build the same project with
+         different Compile items, and sharing obj\ leaves stale file lists behind. -->
+    <OutputPath Condition="'$(Community)'=='true'">bin\community\</OutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj\**;bin\**</DefaultItemExcludes>
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(Community)'=='true'">
+    <!-- One file in BepInEx\patchers: the core sources compile into this assembly. The Core
+         project itself is untouched, so the framework build keeps its two-assembly layout and
+         PortableLethe.Host keeps its project reference. -->
+    <Compile Include="..\PortableLethe.Core\**\*.cs" Exclude="..\PortableLethe.Core\bin\**;..\PortableLethe.Core\obj\**" LinkBase="_core" />
+    <EmbeddedResource Include="..\PortableLethe.Core\Data\chnroute-cn.txt" LogicalName="PortableLethe.Core.Data.chnroute-cn.txt" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Community)'!='true'">
     <ProjectReference Include="..\PortableLethe.Core\PortableLethe.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The artifact this binary is: the egress audit and the logs read it back. -->
+    <AssemblyMetadata Include="Artifact" Value="$(Artifact)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -45,13 +46,26 @@ public static class ModUpdater
 
         var state = ReadState();
         var dirty = false;
+#if !COMMUNITY
         var forceDiscord = cfg.DebugForceDiscordMods ||
                            Environment.GetEnvironmentVariable("LIMBUS_FORCE_DISCORD") == "1";
+#endif
 
-        foreach (var name in cfg.Mods)
+        /* What this run is actually going to look at. A policy that skips a mod (untracked, or
+         * hold with the file already there) must not inflate the [i/N] counter: N is what the
+         * player is waiting for, not the length of the configured list. */
+        var names = cfg.Mods.Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
+        var planned = names.Where(name => WillCheck(cfg, name)).ToList();
+        if (planned.Count > 0)
+            Log.Info($"模组同步：{planned.Count} 个（{string.Join(", ", planned)}）");
+
+        var index = 0;
+        var latest = 0;
+        var updated = 0;
+        var failed = 0;
+
+        foreach (var name in names)
         {
-            if (string.IsNullOrWhiteSpace(name)) continue;
-
             var target = Path.Combine(Paths.PluginsDir, name);
             state.TryGetValue(name, out var known);
 
@@ -72,17 +86,22 @@ public static class ModUpdater
             }
 
             var policySuffix = policy == LauncherConfig.PolicyHold ? "（首次获取）" : "";
+            var label = $"模组 [{++index}/{planned.Count}] {name}";
+            Log.Info($"{label}：检查更新…");
 
             try
             {
+#if !COMMUNITY
                 if (forceDiscord)
                 {
-                    if (!TryDiscordChannel(cfg, name, target, ct))
+                    if (!TryDiscordChannel(cfg, name, target, ct, label))
                         throw new IOException("Discord 通道下载失败");
                     state[name] = new Entry { At = DateTime.UtcNow, Size = new FileInfo(target).Length };
                     dirty = true;
+                    updated++;
                     continue;
                 }
+#endif
 
                 var url = cfg.ModsBaseUrl.TrimEnd('/') + "/" + name;
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -95,56 +114,96 @@ public static class ModUpdater
 
                 if (response.StatusCode == HttpStatusCode.NotModified)
                 {
-                    Log.Info($"模组已是最新: {name}");
+                    latest++;
+                    Log.Info($"{label}：已是最新");
                     continue;
                 }
 
                 response.EnsureSuccessStatusCode();
 
-                var bytes = response.Content.ReadAsByteArrayAsync(ct).GetAwaiter().GetResult();
-                if (bytes.Length == 0) throw new IOException("下载到 0 字节");
+                var total = response.Content.Headers.ContentLength ?? -1;
+                Log.Info(total > 0
+                    ? $"{label}：需要下载（{Http.Size(total)}）"
+                    : $"{label}：需要下载（大小未知）");
 
+                var watch = Stopwatch.StartNew();
                 var tmp = target + ".tmp";
-                File.WriteAllBytes(tmp, bytes);
-                ReplaceFile(tmp, target);
+                long bytes;
+                try
+                {
+                    var progress = Http.ByteProgress($"{label}：下载中", total);
+                    bytes = Http.SaveContentAsync(response, tmp, progress, ct).GetAwaiter().GetResult();
+                    if (bytes == 0) throw new IOException("下载到 0 字节");
+                    ReplaceFile(tmp, target);
+                }
+                catch
+                {
+                    try { File.Delete(tmp); } catch { }
+                    throw;
+                }
+                watch.Stop();
 
                 state[name] = new Entry
                 {
                     ETag = response.Headers.ETag?.Tag,
-                    Size = bytes.Length,
+                    Size = bytes,
                     At = DateTime.UtcNow,
                 };
                 dirty = true;
-                Log.Info($"模组已更新: {name} ({bytes.Length / 1024} KB){policySuffix}");
+                updated++;
+                Log.Info($"{label}：完成（{Http.Size(bytes)}，用时 {watch.Elapsed.TotalSeconds:0.0} s）{policySuffix}");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // the launch is out of time (Boot's 15 minutes): stop instead of trying the
+                // remaining mods with a token that is already cancelled
+                throw;
             }
             catch (Exception ex)
             {
-                Log.Warn($"模组同步失败 {name}: {ex.Message}");
+                Log.Warn($"{label}：同步失败（{ex.Message}）");
 
-                if (forceDiscord) continue;
-                if (TryDiscordChannel(cfg, name, target, ct))
+#if !COMMUNITY
+                if (!forceDiscord && TryDiscordChannel(cfg, name, target, ct, label))
                 {
                     state[name] = new Entry { At = DateTime.UtcNow, Size = new FileInfo(target).Length };
                     dirty = true;
+                    updated++;
+                    continue;
                 }
+#endif
+                failed++;
             }
         }
 
         if (dirty) WriteState(state);
         CollectMissing(cfg, result);
+        Log.Info($"模组同步完成：已是最新 {latest}，已更新 {updated}，失败 {failed}"
+                 + (result.Missing.Count > 0 ? $"，仍缺失：{string.Join(", ", result.Missing)}" : ""));
         return result;
+    }
+
+    /// <summary>Whether a mod takes one of the [i/N] slots, i.e. whether any work happens for it.</summary>
+    private static bool WillCheck(LauncherConfig cfg, string name)
+    {
+        var policy = cfg.PolicyOf(name);
+        if (policy == LauncherConfig.PolicyUntracked) return false;
+        if (policy == LauncherConfig.PolicyHold && File.Exists(Path.Combine(Paths.PluginsDir, name))) return false;
+        return true;
     }
 
     /// <summary>
     /// The cloud answers with a 307 to a signed Discord URL. Resolve that redirect ourselves and
     /// fetch it through the empty-SNI channel.
     /// </summary>
-    private static bool TryDiscordChannel(LauncherConfig cfg, string name, string target, CancellationToken ct)
+#if !COMMUNITY
+    private static bool TryDiscordChannel(LauncherConfig cfg, string name, string target, CancellationToken ct,
+                                          string label)
     {
         try
         {
             var modsUrl = cfg.ModsBaseUrl.TrimEnd('/') + "/" + name;
-            Log.Info($"尝试 Discord 直连通道: {name}");
+            Log.Info($"{label}：尝试 Discord 直连通道");
 
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(25));
@@ -159,34 +218,35 @@ public static class ModUpdater
             var location = response.Headers.Location;
             if (location is null)
             {
-                Log.Warn($"[discord] {name}: 云端未返回跳转地址（HTTP {(int)response.StatusCode}）");
+                Log.Warn($"{label}：云端未返回跳转地址（HTTP {(int)response.StatusCode}）");
                 return false;
             }
 
             var signed = location.IsAbsoluteUri ? location : new Uri(new Uri(modsUrl), location);
             if (!DiscordCdn.Accepts(signed.ToString()))
             {
-                Log.Warn($"[discord] {name}: 跳转目标不是 Discord CDN ({signed.Host})");
+                Log.Warn($"{label}：跳转目标不是 Discord CDN ({signed.Host})");
                 return false;
             }
 
             var staging = target + ".dcpart";
-            if (!DiscordCdn.TryDownload(signed.ToString(), staging, message => Log.Info(message)))
+            if (!DiscordCdn.TryDownload(signed.ToString(), staging, message => Log.Info(message), label))
             {
                 try { File.Delete(staging); } catch { }
                 return false;
             }
 
             ReplaceFile(staging, target);
-            Log.Info($"模组已更新（Discord 通道）: {name} ({new FileInfo(target).Length / 1024} KB)");
+            Log.Info($"{label}：完成（Discord 通道，{Http.Size(new FileInfo(target).Length)}）");
             return true;
         }
         catch (Exception ex)
         {
-            Log.Warn($"[discord] {name}: 通道失败 {ex.Message}");
+            Log.Warn($"{label}：Discord 通道失败（{ex.Message}）");
             return false;
         }
     }
+#endif
 
     private static void CollectMissing(LauncherConfig cfg, ModSyncResult result)
     {

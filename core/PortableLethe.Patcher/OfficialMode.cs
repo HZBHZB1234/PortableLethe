@@ -5,6 +5,11 @@ using CorePaths = PortableLethe.Core.Paths;
 
 namespace PortableLethe.Patcher;
 
+// The community artifact has no launcher, therefore no "official + mods" launch can exist for it.
+// The branch is not compiled in at all - the artifact is supposed to have no official path in its
+// bytes, and "present but unreachable" would not be the same promise.
+#if !COMMUNITY
+
 /// <summary>
 /// The "official client + mods" launch: BepInEx comes up exactly as on a private launch, but its
 /// plugin directory is <c>&lt;game&gt;\PortableLethe\official</c> instead of <c>BepInEx\plugins</c>,
@@ -145,3 +150,5 @@ internal static class OfficialMode
         }
     }
 }
+
+#endif
