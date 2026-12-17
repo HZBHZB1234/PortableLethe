@@ -279,6 +279,45 @@ internal sealed class AddressablesCatalog
         return results;
     }
 
+    /// <summary>
+    /// Maps each static-data table file name (the TextAsset's m_Name, no ".json") to the folder
+    /// path(s) its catalog keys live under, relative to <c>StaticData/static-data/</c>
+    /// (e.g. "battle-mirrordungeon", "RPGSystem/Common", or "" for a top-level file).
+    ///
+    /// The bundle's TextAsset objects carry only a file name - the directory a table came from
+    /// exists only in the Addressables catalog key ("Assets/Resources_moved/StaticData/
+    /// static-data/<folder>/<leaf>.json"). Two different folders can hold the same leaf name
+    /// (mission / event-mission), so the value is a list; the caller writes the payload to every
+    /// folder listed.
+    /// </summary>
+    public Dictionary<string, List<string>> ResolveStaticDataFolders(
+        string marker = "/StaticData/static-data/")
+    {
+        var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, _) in EnumerateKeys())
+        {
+            int index = key.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (index < 0) continue;
+
+            string rel = key[(index + marker.Length)..].TrimStart('/');
+            if (rel.Length == 0) continue;
+
+            int slash = rel.LastIndexOf('/');
+            string folder = slash >= 0 ? rel[..slash] : "";
+            string leaf = slash >= 0 ? rel[(slash + 1)..] : rel;
+            if (leaf.Length == 0) continue;
+
+            string stem = leaf.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? leaf[..^5] : leaf;
+            if (stem.Length == 0) continue;
+
+            if (!map.TryGetValue(stem, out var folders))
+                map[stem] = folders = new List<string>();
+            if (!folders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+                folders.Add(folder);
+        }
+        return map;
+    }
+
     private BundleLocationInfo? ReadLocation(int offset)
     {
         uint primaryKeyEncoded = U32(offset);

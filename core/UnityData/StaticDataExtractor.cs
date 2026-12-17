@@ -12,8 +12,9 @@ namespace PortableLethe.UnityData;
 /// Unity assemblies, no native binaries.
 ///
 /// Output layout (matches the OpenLethe server / upstream static-data layout):
-///   &lt;outputDir&gt;\StaticData\static-data\&lt;TextAssetName&gt;.json   (flat)
+///   &lt;outputDir&gt;\StaticData\static-data\&lt;table&gt;\&lt;TextAssetName&gt;.json   (table folder from the catalog)
 ///   &lt;outputDir&gt;\Localize\en\&lt;EN_*.json&gt;                      (only when the bundle has them)
+/// A table whose name the catalog does not map is written flat at the static-data root.
 /// </summary>
 public static class StaticDataExtractor
 {
@@ -26,8 +27,8 @@ public static class StaticDataExtractor
 
     /// <summary>
     /// Resolves the <c>static_s1_0_assets_all_*.bundle</c> from the local Unity Addressables cache
-    /// using the remote catalog, then extracts every TextAsset into
-    /// <c>&lt;outputDir&gt;\StaticData\static-data</c> (file name = TextAsset name + ".json").
+    /// using the remote catalog, then extracts every TextAsset under the catalog's table folder
+    /// (<c>&lt;outputDir&gt;\StaticData\static-data\&lt;table&gt;\&lt;TextAssetName&gt;.json</c>).
     /// Returns null when nothing was found/extracted.
     /// </summary>
     public static ExtractResult? ExtractFromCache(string gameDir, string outputDir, Action<string> log)
@@ -51,6 +52,7 @@ public static class StaticDataExtractor
         }
 
         BundleLocationInfo? resolved = null;
+        Dictionary<string, List<string>>? folderMap = null;
         foreach (var catalogPath in catalogs)
         {
             if (!File.Exists(catalogPath))
@@ -72,7 +74,12 @@ public static class StaticDataExtractor
                 }
 
                 resolved = ChooseBundleLocation(hits);
-                if (resolved is not null) break;
+                if (resolved is not null)
+                {
+                    folderMap = catalog.ResolveStaticDataFolders(StaticDataFolders.CatalogMarker);
+                    log($"catalog: folder map {folderMap.Count} file name(s)");
+                    break;
+                }
             }
             catch (Exception ex)
             {
@@ -102,7 +109,7 @@ public static class StaticDataExtractor
             log($"cache: trying '{candidate}'");
             try
             {
-                var result = ExtractFromBundle(candidate, outputDir, log);
+                var result = ExtractFromBundle(candidate, outputDir, log, folderMap);
                 if (result.FilesWritten > 0)
                 {
                     log($"cache: extracted {result.FilesWritten} TextAssets from '{candidate}'");
@@ -122,7 +129,13 @@ public static class StaticDataExtractor
     }
 
     /// <summary>Extracts TextAssets from one explicit bundle file.</summary>
-    public static ExtractResult ExtractFromBundle(string bundlePath, string outputDir, Action<string> log)
+    /// <param name="foldersByStem">
+    /// Catalog-derived table folder per TextAsset file name (static-data relative, e.g.
+    /// "battle-mirrordungeon"). When null or a name is absent the table is written flat at the
+    /// static-data root.
+    /// </param>
+    public static ExtractResult ExtractFromBundle(string bundlePath, string outputDir, Action<string> log,
+        IReadOnlyDictionary<string, List<string>>? foldersByStem = null)
     {
         if (bundlePath is null) throw new ArgumentNullException(nameof(bundlePath));
         if (string.IsNullOrWhiteSpace(outputDir))
@@ -145,10 +158,12 @@ public static class StaticDataExtractor
         Directory.CreateDirectory(staticDataDir);
 
         var usedNames = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var writtenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int written = 0;
         int localizeWritten = 0;
         int skipped = 0;
         int failed = 0;
+        int folded = 0;
         long totalBytes = 0;
 
         foreach (var node in archive.Nodes)
@@ -205,24 +220,52 @@ public static class StaticDataExtractor
                 string targetDir = isLocalize ? localizeDir : staticDataDir;
                 if (isLocalize) Directory.CreateDirectory(localizeDir);
 
-                string fileName = AllocateFileName(usedNames, name, obj.PathId);
-                string targetPath = Path.Combine(targetDir, fileName);
-                string tempPath = targetPath + ".tmp";
-                try
+                // The table folder comes from the catalog key (the bundle itself only carries the
+                // bare file name); a name the catalog does not map stays at the static-data root.
+                var targets = new List<string>();
+                if (!isLocalize && foldersByStem is not null
+                    && foldersByStem.TryGetValue(name, out var folders) && folders.Count > 0)
                 {
-                    // Write-then-rename so an interrupted run never leaves a truncated table behind:
-                    // the real file name only ever appears with its full contents.
-                    File.WriteAllBytes(tempPath, payload);
-                    File.Move(tempPath, targetPath, overwrite: true);
-                    written++;
-                    if (isLocalize) localizeWritten++;
-                    totalBytes += payload.Length;
+                    foreach (var folder in folders)
+                    {
+                        var dir = StaticDataFolders.TargetDirectory(staticDataDir, folder);
+                        if (dir is null)
+                        {
+                            log($"TextAsset '{name}': unsafe catalog folder '{folder}' skipped");
+                            continue;
+                        }
+                        Directory.CreateDirectory(dir);
+                        string leaf = AllocateFileName(usedNames, name, obj.PathId, "StaticData/static-data/" + folder);
+                        targets.Add(Path.Combine(dir, leaf));
+                    }
                 }
-                catch (Exception ex)
+                if (targets.Count == 0)
                 {
-                    failed++;
-                    TryDelete(tempPath);
-                    log($"TextAsset '{name}' pathId={obj.PathId}: write failed: {ex.GetType().Name}: {ex.Message}");
+                    targets.Add(Path.Combine(targetDir,
+                        AllocateFileName(usedNames, name, obj.PathId, isLocalize ? "Localize/en" : "StaticData/static-data")));
+                }
+
+                foreach (var targetPath in targets)
+                {
+                    string tempPath = targetPath + ".tmp";
+                    try
+                    {
+                        // Write-then-rename so an interrupted run never leaves a truncated table behind:
+                        // the real file name only ever appears with its full contents.
+                        File.WriteAllBytes(tempPath, payload);
+                        File.Move(tempPath, targetPath, overwrite: true);
+                        writtenPaths.Add(targetPath);
+                        written++;
+                        if (!isLocalize) folded++;
+                        if (isLocalize) localizeWritten++;
+                        totalBytes += payload.Length;
+                    }
+                    catch (Exception ex)
+                    {
+                        failed++;
+                        TryDelete(tempPath);
+                        log($"TextAsset '{name}' pathId={obj.PathId}: write failed: {ex.GetType().Name}: {ex.Message}");
+                    }
                 }
             }
 
@@ -235,8 +278,26 @@ public static class StaticDataExtractor
                 $"'{LocalizeRelativeDir}' not populated (localization lives in a separate bundle)");
         }
 
-        log($"extract: wrote {written} file(s) ({localizeWritten} localize), {totalBytes} bytes, " +
-            $"skipped {skipped}, failed {failed} -> '{staticDataDir}'");
+        int stale = 0;
+        try
+        {
+            foreach (var existing in Directory.EnumerateFiles(staticDataDir, "*.json", SearchOption.AllDirectories))
+            {
+                if (writtenPaths.Contains(existing)) continue;
+                try { File.Delete(existing); stale++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+            foreach (var dir in Directory.EnumerateDirectories(staticDataDir, "*", SearchOption.AllDirectories)
+                         .OrderByDescending(d => d.Length))
+            {
+                try { if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
+                catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        log($"extract: wrote {written} file(s) ({localizeWritten} localize, {folded} table), {totalBytes} bytes, " +
+            $"skipped {skipped}, failed {failed}, removed {stale} stale -> '{staticDataDir}'");
 
         return new ExtractResult
         {
@@ -286,27 +347,28 @@ public static class StaticDataExtractor
         return hits[0];
     }
 
-    private static string AllocateFileName(Dictionary<string, bool> usedNames, string rawName, long pathId)
+    private static string AllocateFileName(Dictionary<string, bool> usedNames, string rawName, long pathId, string scope)
     {
         string baseName = SanitizeFileName(rawName);
         if (baseName.Length == 0) baseName = "textasset_" + pathId;
 
+        string Key(string candidate) => scope + "/" + candidate;
         string candidate = baseName + ".json";
-        if (!usedNames.ContainsKey(candidate))
+        if (!usedNames.ContainsKey(Key(candidate)))
         {
-            usedNames[candidate] = true;
+            usedNames[Key(candidate)] = true;
             return candidate;
         }
 
-        // Name collision: disambiguate with the SerializedFile path id.
+        // Name collision in the same folder: disambiguate with the SerializedFile path id.
         candidate = baseName + "_" + pathId + ".json";
         int counter = 1;
-        while (usedNames.ContainsKey(candidate))
+        while (usedNames.ContainsKey(Key(candidate)))
         {
             candidate = baseName + "_" + pathId + "_" + counter + ".json";
             counter++;
         }
-        usedNames[candidate] = true;
+        usedNames[Key(candidate)] = true;
         return candidate;
     }
 
