@@ -121,12 +121,12 @@ cd doorstop && build_mingw.bat
 cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
 
 :: server package / framework package
-powershell -File packaging\build-server.ps1 -Version 0.1.15
+powershell -File packaging\build-server.ps1 -Version 0.1.16
 powershell -File packaging\build-pack.ps1  -Version 0.1.14
 
 :: one-shot release (the two repos carry different version numbers: -Version / -PackVersion)
-powershell -File packaging\release.ps1 -Version 0.1.15 -PackVersion 0.1.14 ^
-    -ServerNotesFile packaging\notes\server-0.1.15.md ^
+powershell -File packaging\release.ps1 -Version 0.1.16 -PackVersion 0.1.14 ^
+    -ServerNotesFile packaging\notes\server-0.1.16.md ^
     -PackNotesFile packaging\notes\framework-0.1.14.md -SkipInterop
 ```
 

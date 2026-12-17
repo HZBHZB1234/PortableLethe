@@ -136,15 +136,15 @@ cd doorstop && build_mingw.bat
 cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Release
 
 :: 服务端包 / 框架包
-powershell -File packaging\build-server.ps1 -Version 0.1.15
+powershell -File packaging\build-server.ps1 -Version 0.1.16
 powershell -File packaging\build-pack.ps1  -Version 0.1.14
 
 :: 社区版（两文件，发给 Lethe 社区）：BepInEx\patchers + BepInEx\plugins 各一个 DLL
 powershell -File packaging\build-community.ps1 -Version 0.1.14
 
 :: 一键发布（两仓各自版本号不同，用 -Version / -PackVersion 区分）
-powershell -File packaging\release.ps1 -Version 0.1.15 -PackVersion 0.1.14 ^
-    -ServerNotesFile packaging\notes\server-0.1.15.md ^
+powershell -File packaging\release.ps1 -Version 0.1.16 -PackVersion 0.1.14 ^
+    -ServerNotesFile packaging\notes\server-0.1.16.md ^
     -PackNotesFile packaging\notes\framework-0.1.14.md -SkipInterop
 ```
 
