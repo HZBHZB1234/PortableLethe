@@ -97,7 +97,9 @@ if (-not $NoLaunch) {
     Write-Host "launching game through Steam ..."
     Start-Process "steam://rungameid/1973530"
     Start-Sleep -Seconds 30
-    & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here "click-page.ps1") -Id 1002 -TimeoutSeconds 150
+    # the start page is self-drawn; Enter activates the default (private) card
+    & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here "click-page.ps1") `
+        -Class PortableLethePageClass -Key Enter -TimeoutSeconds 150
 }
 
 $done = Wait-LogMarker $boot "启动前流程完成" $TimeoutSeconds

@@ -87,7 +87,7 @@ Limbus Company\
 - **缺少资源时**（`AssetFetchMode`，默认 `cdn`）——`cdn` 缺件时回源官方 CDN；`local` 只认硬盘缓存，缺了就报错，**绝不联网**。
 - **其它外网请求**（`BlockUnknownHosts`，默认 `true`）——阻断「服务器清单 / API / 资源」三类之外的所有外网请求；排查问题时改 `false`。
 - **资源清单来源**（`AssetCatalogSource`，默认 `cdn`）——`cdn` 用官方 CDN 那份，与官服行为一致；`bundled` 用游戏安装目录里那份，只适合离线，否则会凭空算出几百 MB 的"内容更新"。
-- **模组更新策略**（`ModPolicy.<文件名>`，默认 `auto`）——点进去可以逐个模组选：`auto` 跟随更新 / `hold` 冻结在当前版本 / `untracked` 框架完全不碰；`Lethe.dll` 是必需模组，不允许 `untracked`。
+- **模组更新策略**（`ModPolicy.<文件名>`，默认 `auto`）——在「设置 → 模组」里三行逐项切换：`auto` 跟随更新 / `hold` 冻结在当前版本 / `untracked` 框架完全不碰；`Lethe.dll` 是必需模组，不允许 `untracked`。策略随设置页「保存 / 取消」一起生效。
 - **服务端自动更新**（`ServerUpdateMode`，默认 `on`）——只升不降；`off` 完全不联网，只用已装版本。
 - **启动器自动检查更新**（`FrameworkUpdateMode`，默认 `on`）——`off` 时启动不联网，但仍可在设置里手动点「检查更新」。
 - **语言 / Language**（`Language`，默认 `auto`）——跟随系统 / `简体中文` / `English` / 你自己放进 `PortableLethe\i18n\` 的语言标签（该目录下的 `README.md` 有键名清单）。

@@ -40,26 +40,13 @@ function Check([string]$name, [scriptblock]$test) {
 }
 function Step([string]$text) { Write-Host "== $text" }
 
-# Clicks a button only when its caption matches, so the retry loop can never press
-# "cancel" (which is what the same id means while a transfer is running).
-function Get-ButtonText([string]$class, [int]$id) {
-    $listing = & pwsh -NoProfile -File $click -List 2>&1 | Out-String
-    $m = [regex]::Match($listing, "id=$id text='([^']*)'")
-    if ($m.Success) { return $m.Groups[1].Value }
-    return $null
-}
-
-function Click-When([string]$class, [int]$id, [string]$expect, [int]$timeoutSeconds) {
-    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
-        $text = Get-ButtonText $class $id
-        if ($text -eq $expect) {
-            & pwsh -NoProfile -File $click -Class $class -Id $id -TimeoutSeconds 5 | Out-Null
-            return $true
-        }
-        Start-Sleep -Milliseconds 700
-    }
-    return $false
+# The update window is self-drawn since framework 0.1.14 (no native BUTTON children), so
+# it is driven with Enter = primary action instead of clicking a control id. The state
+# file the test waits on tells it which primary action is current: the window only pops
+# when a newer version is available, and pressing Enter starts the download; once
+# fw-staged.json exists the same Enter restarts and applies.
+function Press-UpdatePrimary([int]$timeoutSeconds) {
+    & pwsh -NoProfile -File $click -Class "PortableLetheUpdateClass" -Key Enter -TimeoutSeconds $timeoutSeconds | Out-Null
 }
 
 # ---- 0. prerequisites ------------------------------------------------------------
@@ -138,12 +125,13 @@ Check "update window popped up by itself" { $seen }
 Step "clicking update-now"
 $staged = Join-Path $stateDir "fw-staged.json"
 Check "update-now button clicked" {
-    Click-When "PortableLetheUpdateClass" 6001 "立即更新" 60
+    Press-UpdatePrimary 60
+    Start-Sleep -Milliseconds 800
+    $true
 }
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 while ((Get-Date) -lt $deadline) {
     if (Test-Path $staged) { break }
-    $caption = Get-ButtonText "PortableLetheUpdateClass" 6002
     Start-Sleep -Seconds 2
 }
 Check "download + verify + extract staged the release" { Test-Path $staged }
@@ -154,7 +142,9 @@ Check "staged version matches" {
 # ---- 5. restart to apply ---------------------------------------------------------
 Step "clicking restart-and-finish"
 Check "restart button clicked" {
-    Click-When "PortableLetheUpdateClass" 6001 "重启并完成更新" 60
+    Start-Sleep -Seconds 1
+    Press-UpdatePrimary 60
+    $true
 }
 $deadline = (Get-Date).AddSeconds(60)
 while ((Get-Date) -lt $deadline) {

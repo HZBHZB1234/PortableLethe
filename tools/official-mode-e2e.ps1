@@ -60,9 +60,9 @@ function Wait-LogMarker([string]$Path, [string]$Pattern, [int]$TimeoutSeconds) {
     return $false
 }
 
-function Click-Page([string]$class, [int]$id, [int]$timeout) {
+function Click-PageKey([string]$class, [string]$key, [int]$timeout) {
     & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here "click-page.ps1") `
-        -Class $class -Id $id -TimeoutSeconds $timeout
+        -Class $class -Key $key -TimeoutSeconds $timeout
 }
 
 $bep = Join-Path $GameDir "BepInEx\LogOutput.log"
@@ -97,13 +97,21 @@ if (-not $NoLaunch) {
     Start-Process "steam://rungameid/1973530"
     Start-Sleep -Seconds 45
 
-    # the update window is modeless and topmost; leaving it up stalls the launch after the card
-    $null = Click-Page "PortableLetheUpdateClass" 6002 8
+    # the update window is modeless and topmost; Esc dismisses it ("later"), otherwise it
+    # stalls the launch after the card
+    $null = Click-PageKey "PortableLetheUpdateClass" "esc" 8
     Start-Sleep -Seconds 2
 
-    $card = if ($Mode -eq "official") { 1004 } else { 1002 }
-    Write-Host "clicking start-page card $card ($Mode) ..."
-    Click-Page "PortableLethePageClass" $card 120 | Out-Null
+    # the page is self-drawn: the default hot card is private; official is one Right away
+    if ($Mode -eq "official") {
+        Write-Host "selecting the official+mods card (Right, Enter) ..."
+        Click-PageKey "PortableLethePageClass" "right" 120 | Out-Null
+        Start-Sleep -Milliseconds 400
+        Click-PageKey "PortableLethePageClass" "enter" 30 | Out-Null
+    } else {
+        Write-Host "selecting the private card (Enter) ..."
+        Click-PageKey "PortableLethePageClass" "enter" 120 | Out-Null
+    }
 }
 
 $chain = Wait-LogMarker $bep "Chainloader startup complete" $TimeoutSeconds
