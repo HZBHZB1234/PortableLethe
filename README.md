@@ -6,7 +6,7 @@
 
 简体中文 · [English](README.en.md)
 
-[![框架版本](https://img.shields.io/badge/version-v0.1.14-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
+[![框架版本](https://img.shields.io/badge/version-v0.1.15-crimson)](https://github.com/HZBHZB1234/PortableLethe/releases/latest)
 ![平台](https://img.shields.io/badge/platform-Windows%20x64-blue)
 
 </div>
@@ -137,15 +137,15 @@ cd core && dotnet build PortableLethe.Patcher\PortableLethe.Patcher.csproj -c Re
 
 :: 服务端包 / 框架包
 powershell -File packaging\build-server.ps1 -Version 0.1.16
-powershell -File packaging\build-pack.ps1  -Version 0.1.14
+powershell -File packaging\build-pack.ps1  -Version 0.1.15
 
 :: 社区版（两文件，发给 Lethe 社区）：BepInEx\patchers + BepInEx\plugins 各一个 DLL
 powershell -File packaging\build-community.ps1 -Version 0.1.14
 
 :: 一键发布（两仓各自版本号不同，用 -Version / -PackVersion 区分）
-powershell -File packaging\release.ps1 -Version 0.1.16 -PackVersion 0.1.14 ^
+powershell -File packaging\release.ps1 -Version 0.1.16 -PackVersion 0.1.15 ^
     -ServerNotesFile packaging\notes\server-0.1.16.md ^
-    -PackNotesFile packaging\notes\framework-0.1.14.md -SkipInterop
+    -PackNotesFile packaging\notes\framework-0.1.15.md -SkipServer -SkipInterop
 ```
 
 | 部分 | 位置 | 作用 |
