@@ -167,8 +167,9 @@ corlib_dir = dotnet
 "@
 $doorstopIni | Set-Content -Path (Join-Path $staging "doorstop_config.ini") -Encoding UTF8
 
-# 7. licenses / notices
+# 7. licenses / notices / quick-start readme
 Copy-Item (Join-Path $here "..\THIRD-PARTY-NOTICES.md") (Join-Path $staging "THIRD-PARTY-NOTICES.md") -Force
+Copy-Item (Join-Path $here "package-README.md") (Join-Path $staging "README.md") -Force
 
 # 8. manifest for the framework itself.
 #

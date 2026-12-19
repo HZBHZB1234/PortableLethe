@@ -121,7 +121,7 @@ Limbus Company\PortableLethe\server\plugins\
 ```
 
 - 宿主递归扫描**所有** `*.dll`，把其中实现 `OpenLethe.Plugins.IPlugin` 的类型都实例化；**不需要清单文件**，一个 dll 里可以有多个插件。
-- 停用：在该子目录里放一个 `{"enabled": false}`，或把 dll 改名成 `*.dll.disabled`。
+- 停用：在该子目录里放一个 `plugin.json`，内容写 `{"enabled": false}`，或把 dll 改名成 `*.dll.disabled`。
 
 示例：[limto-schemacraft](https://github.com/HZBHZB1234/limto-schemacraft)
 [LimtoChess-CheatMenu](https://github.com/EpxilomDelta/LimtoChess-CheatMenu)
