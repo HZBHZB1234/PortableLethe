@@ -6,8 +6,7 @@ namespace PortableLethe.Mapping;
 public enum PlayMode { Vanilla, Modded, Private }
 
 // EnvironmentId covers the local generator, dependencies, metadata and Unity.
-// PluginSetId scopes validation to the requested plugin set, not the producer.
-public sealed record MappingScope(string GameAssembly, string EnvironmentId, string PluginSetId,
+public sealed record MappingScope(string GameAssembly, string EnvironmentId,
     PlayMode Mode, string Pattern, bool ScanMethodRefs);
 
 public sealed record CachedMap(string Id, byte[] Gzip, bool Official);
@@ -20,11 +19,12 @@ public sealed class MappingCache
     sealed record Snapshot(MappingScope Scope, CachedMap? Current, CachedMap? Previous, string? Blocked);
     readonly MappingScope scope;
     readonly string file;
+    public string StateFile => file;
 
     public MappingCache(string root, MappingScope scope)
     {
         if (scope.GameAssembly.Length != 64 || !scope.GameAssembly.All(Uri.IsHexDigit) ||
-            string.IsNullOrWhiteSpace(scope.EnvironmentId) || string.IsNullOrWhiteSpace(scope.PluginSetId) ||
+            string.IsNullOrWhiteSpace(scope.EnvironmentId) ||
             string.IsNullOrWhiteSpace(scope.Pattern) || !Enum.IsDefined(typeof(PlayMode), scope.Mode))
             throw new ArgumentException("Incomplete mapping scope");
         this.scope = scope with { GameAssembly = scope.GameAssembly.ToUpperInvariant() };
@@ -53,9 +53,9 @@ public sealed class MappingCache
         return Change(names.GameAssembly, names.Map, true, validate, false);
     }
 
-    public Selection Rollback() => Change(null, null, false, null, true);
+    public Selection Rollback(Func<CachedMap, bool>? check = null) => Change(null, null, false, null, true, check);
 
-    Selection Change(string? ga, byte[]? bytes, bool official, Func<byte[], bool>? validate, bool rollback)
+    Selection Change(string? ga, byte[]? bytes, bool official, Func<byte[], bool>? validate, bool rollback, Func<CachedMap, bool>? check = null)
     {
         if (scope.Mode == PlayMode.Vanilla) return new(null, "vanilla", false);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -66,6 +66,8 @@ public sealed class MappingCache
         if (rollback)
         {
             if (state.Previous == null) return Keep("no-rollback");
+            if (check != null && !check(state.Previous with { Gzip = state.Previous.Gzip.ToArray() }))
+                return Keep("rollback-validation-failed");
             Save(new(scope, state.Previous, null, active?.Id));
             return new(state.Previous, "rollback", true);
         }

@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>PortableLethe.Shim</AssemblyName>
+    <RootNamespace>Doorstop</RootNamespace>
+    <OutputType>Library</OutputType>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Doorstop hosts this assembly directly; no deps.json/runtimeconfig probing. -->
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <LimbusGameDir Condition="'$(LimbusGameDir)'=='' and '$(LIMBUS_GAME_DIR)'!=''">$(LIMBUS_GAME_DIR)</LimbusGameDir>
+    <LimbusGameDir Condition="'$(LimbusGameDir)'==''">C:\Program Files (x86)\Steam\steamapps\common\Limbus Company</LimbusGameDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Entrypoint.cs" />
+    <Compile Include="MappingBoot.cs" />
+    <Compile Include="..\PortableLethe.Mapping\ReadyState.cs" Link="ReadyState.cs" />
+    <Compile Include="Metadata\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Iced is already shipped in BepInEx\core (also used by the metadata pipeline). -->
+    <Reference Include="Iced">
+      <HintPath>$(LimbusGameDir)\BepInEx\core\Iced.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

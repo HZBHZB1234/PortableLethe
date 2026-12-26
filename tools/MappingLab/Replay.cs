@@ -31,7 +31,7 @@ static class Replay
         var plugins = args.Skip(7).ToArray();
         var pluginId = Digest(string.Join("\n", plugins.Select(BuildStamp.Hash).OrderBy(x => x, StringComparer.Ordinal)));
         var env = Digest(string.Join("\n", local.ArtifactSha256, local.Unity, stamp.Generator));
-        var scope = new MappingScope(stamp.GameAssembly, env, pluginId, PlayMode.Modded, local.Mask, true);
+        var scope = new MappingScope(stamp.GameAssembly, Digest(env + ":" + pluginId), PlayMode.Modded, local.Mask, true);
         var cache = new MappingCache(args[1], scope);
         var evidence = JsonSerializer.Deserialize<Rename[]>(File.ReadAllBytes(Path.Combine(draft, "evidence.json")))!;
 
@@ -53,7 +53,7 @@ static class Replay
                 var prop = schema.Properties.SingleOrDefault(p => p.Name == name);
                 var signature = name == "_responseEvent" ? "[ProjectMoon.DelegateCollection]DelegateEventString" : "[core]System.String";
                 if (prop?.GetMethod == null || prop.GetMethod.IsStatic || prop.GetMethod.HasParameters ||
-                    Verify.TypeSignature(prop.GetMethod.ReturnType) != signature || Verify.TypeSignature(prop.PropertyType) != signature ||
+                    MemberChecks.TypeSignature(prop.GetMethod.ReturnType) != signature || MemberChecks.TypeSignature(prop.PropertyType) != signature ||
                     Bindings.Field(prop) != id) return false;
             }
             var refs = plugins.SelectMany(p => Verify.Plugin(p, module).References).ToArray();

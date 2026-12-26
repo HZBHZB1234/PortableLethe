@@ -4,4 +4,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Shared source to keep the in-process Shim free of new assembly dependencies. -->
+    <Compile Remove="ReadyState.cs" />
+  </ItemGroup>
 </Project>

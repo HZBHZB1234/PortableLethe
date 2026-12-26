@@ -1,21 +1,10 @@
-using System.Text.RegularExpressions;
 using AssetRipper.Primitives;
-using Cpp2IL.Core;
-using Cpp2IL.Core.Api;
-using Cpp2IL.Core.InstructionSets;
-using Cpp2IL.Core.OutputFormats;
-using Cpp2IL.Core.ProcessingLayers;
-using Il2CppInterop.Common;
-using Il2CppInterop.Generator;
-using Il2CppInterop.Generator.Runners;
-using LibCpp2IL;
-using Microsoft.Extensions.Logging.Abstractions;
 using PortableLethe.Shim.Metadata;
 
 // Standalone worker. No BepInEx initialization or probing of installed caches/config.
 static class Cold
 {
-    public const string Mask = @"^(?!(ENKEPHALINE|FAMINEBLOOD|NONBLOCKING)$)[A-P]{11}$";
+    public const string Mask = Generation.Mask;
 
     public static void Run(string[] args)
     {
@@ -41,34 +30,11 @@ static class Cold
         if (!result.Ok || result.Skipped) throw new InvalidDataException(result.Reason);
         Console.WriteLine($"GA={result.GaSha256} metadata={result.ArtifactSha256}");
 
-        InstructionSetRegistry.RegisterInstructionSet<X86InstructionSet>(DefaultInstructionSets.X86_32);
-        InstructionSetRegistry.RegisterInstructionSet<X86InstructionSet>(DefaultInstructionSets.X86_64);
-        LibCpp2IlBinaryRegistry.RegisterBuiltInBinarySupport();
-        Cpp2IlApi.InitializeLibCpp2Il(ga, paths.Artifact, version);
-        var layers = new List<Cpp2IlProcessingLayer> { new AttributeInjectorProcessingLayer() };
-        foreach (var layer in layers) layer.PreProcess(Cpp2IlApi.CurrentAppContext, layers);
-        foreach (var layer in layers) layer.Process(Cpp2IlApi.CurrentAppContext);
-        var source = new AsmResolverDllOutputFormatDefault().BuildAssemblies(Cpp2IlApi.CurrentAppContext);
-        LibCpp2IlMain.Reset();
-        Cpp2IlApi.CurrentAppContext = null;
-        source.Single(a => a.Name == "Assembly-CSharp").Write(Path.Combine(root, "Assembly-CSharp.dll"));
-        Console.WriteLine($"Cpp2IL assemblies={source.Count}, generating proxies");
-        var options = new GeneratorOptions
-        {
-            GameAssemblyPath = ga,
-            Source = source,
-            UnityBaseLibsDir = libs,
-            OutputDir = Directory.CreateDirectory(Path.Combine(root, "proxies")).FullName,
-            ObfuscatedNamesRegex = new Regex(Mask)
-        };
-        if (map != null)
-        {
-            if (BuildStamp.Require(ga, map) != stamp || stamp!.GameAssembly != result.GaSha256) throw new InvalidDataException("Build changed");
-            options.ReadRenameMap(map);
-        }
-        Il2CppInteropGenerator.Create(options).AddLogger(NullLogger.Instance).AddInteropAssemblyGenerator().Run();
-        if (!File.Exists(Path.Combine(options.OutputDir, "Assembly-CSharp.dll"))) throw new IOException("Missing proxy");
+        if (map != null && (BuildStamp.Require(ga, map) != stamp || stamp!.GameAssembly != result.GaSha256))
+            throw new InvalidDataException("Build changed");
+        Generation.Run(ga, paths.Artifact, libs, version, root, map);
+        var output = Path.Combine(root, "proxies");
         Audit.Save(Path.Combine(root, "run.json"), new { result.GaSha256, result.ArtifactSha256, Unity = version.ToString(), Stamp = stamp, Mask });
-        Console.WriteLine($"generated files={Directory.GetFiles(options.OutputDir).Length}");
+        Console.WriteLine($"generated files={Directory.GetFiles(output).Length}");
     }
 }

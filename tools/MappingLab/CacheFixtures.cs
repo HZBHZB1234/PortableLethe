@@ -37,7 +37,7 @@ static class CacheFixtures
     public static void Run(string root)
     {
         if (Directory.Exists(root)) throw new IOException("Use a fresh fixture directory");
-        var scope = new MappingScope(new string('A', 64), "env1", "plugins1", PlayMode.Modded, Cold.Mask, true);
+        var scope = new MappingScope(new string('A', 64), "env1", PlayMode.Modded, Cold.Mask, true);
         var ga = scope.GameAssembly;
         var temp = Zip(".X;Server.X\n.X::field_X;name");
         var official = Zip(".Y;Server.Y");
@@ -81,9 +81,10 @@ static class CacheFixtures
         Test(switched.Regenerate && switched.Active!.Gzip.SequenceEqual(official), "whole replacement");
         Test(cache.Temporary(ga, temp, Never).Reason == "official-preferred", "no demotion");
         Test(Offer(revised, Yes).Regenerate, "same GA revision");
+        Test(cache.Rollback(_ => false).Reason == "rollback-validation-failed" && cache.Current().Active?.Id == NamesSection.ContentId(revised), "rollback preflight");
         Test(cache.Rollback().Active?.Id == switched.Active!.Id, "revision rollback");
         Test(Offer(revised, Never).Reason == "rolled-back", "do not repeat rejected revision");
-        foreach (var isolated in new[] { other, scope with { EnvironmentId = "env2" }, scope with { PluginSetId = "plugins2" },
+        foreach (var isolated in new[] { other, scope with { EnvironmentId = "env2" }, scope with { Pattern = "other-pattern" },
             scope with { Mode = PlayMode.Private }, scope with { Mode = PlayMode.Vanilla } })
             Test(new MappingCache(root, isolated).Current().Active == null, "scope isolation");
 

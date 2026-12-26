@@ -8,7 +8,7 @@ static class Draft
 {
     const string Data = "LimbusCompany.StaticDataLibs.";
     const string List = "System.Collections.Generic.List`1";
-    static readonly Regex Mask = new(Cold.Mask);
+    static readonly Regex Mask = new(Generation.Mask);
     static string Signature(MethodDefinition m) => m.ReturnType.FullName + "(" + string.Join(",", m.Parameters.Select(p => p.ParameterType.FullName)) + ")";
 
     // Small fixed contracts from the clean baseline, restricted to plugin dependencies.

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <BepCore Condition="'$(BepCore)'==''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Limbus Company\BepInEx\core</BepCore>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\PortableLethe.Mapping\ReadyState.cs" Link="ReadyState.cs" />
+    <InternalsVisibleTo Include="PortableLethe.Mapping.Tests" />
+    <Compile Include="..\..\tools\MappingLab\Audit.cs;..\..\tools\MappingLab\Bindings.cs;..\..\tools\MappingLab\BuildStamp.cs;..\..\tools\MappingLab\Draft.cs;..\..\tools\MappingLab\Schema.cs;..\..\tools\MappingLab\MemberChecks.cs" />
+    <ProjectReference Include="..\PortableLethe.Mapping\PortableLethe.Mapping.csproj" />
+    <Reference Include="Mono.Cecil" HintPath="$(BepCore)\Mono.Cecil.dll" Private="true" />
+    <Reference Include="$(BepCore)\Cpp2IL.Core.dll;$(BepCore)\LibCpp2IL.dll;$(BepCore)\AssetRipper.Primitives.dll;$(BepCore)\AsmResolver*.dll;$(BepCore)\Iced.dll;$(BepCore)\Il2CppInterop.Generator.dll;$(BepCore)\Il2CppInterop.Common.dll" Private="true" />
+    <Reference Include="$(BepCore)\..\..\dotnet\Microsoft.Extensions.Logging.Abstractions.dll" Private="true" />
+  </ItemGroup>
+</Project>

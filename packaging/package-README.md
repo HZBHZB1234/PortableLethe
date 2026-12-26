@@ -8,6 +8,7 @@
 
 - 首次以私服模式启动会多花约 4–6 分钟：BepInEx 要为当前 Unity 版本生成 interop 程序集，框架还要下载服务端包和 .NET 运行时，期间请保持联网。
 - 启动器配置在 `PortableLethe\launcher.json`，常用项可在启动页「设置」里修改；模组、服务端、日志与存档都在 `PortableLethe\` 下。
+- 游戏更新后首次以 BepInEx 模式启动会自动重建 IL2CPP 导出映射和解密 metadata（约数秒）；原版进入不触发，缓存与日志在 `PortableLethe\logs`。
 - 游戏内按 `Ctrl+9`（或启动页「设置」→「存档面板」）可打开本机存档编辑器。
 - 请勿删除 `winhttp.dll`、`doorstop_config.ini`、`dotnet\`、`BepInEx\`、`PortableLethe\`。
 - 卸载：启动页「设置」→「卸载框架并清除数据」。

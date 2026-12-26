@@ -68,9 +68,9 @@ static class Fixtures
         getter.Body.Instructions[0].Operand = b.Fields[0];
         Expect(Bindings.Field(a.Properties[0]) == null, "wrong owner");
         getter.Body.Instructions[0].Operand = a.Fields[0];
-        var before = Verify.Links(a, "field").First();
+        var before = MemberChecks.Links(a, "field").First();
         getter.ReturnType = module.TypeSystem.Int64;
-        Expect(Verify.Links(a, "field").First().Signature != before.Signature, "getter signature");
+        Expect(MemberChecks.Links(a, "field").First().Signature != before.Signature, "getter signature");
         Console.WriteLine($"passed={passed}");
     }
 }

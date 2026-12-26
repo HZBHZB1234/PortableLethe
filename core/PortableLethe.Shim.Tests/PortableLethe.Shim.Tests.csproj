@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LimbusGameDir Condition="'$(LimbusGameDir)'=='' and '$(LIMBUS_GAME_DIR)'!=''">$(LIMBUS_GAME_DIR)</LimbusGameDir>
+    <LimbusGameDir Condition="'$(LimbusGameDir)'==''">C:\Program Files (x86)\Steam\steamapps\common\Limbus Company</LimbusGameDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PortableLethe.Shim\PortableLethe.Shim.csproj" />
+    <Reference Include="Iced">
+      <HintPath>$(LimbusGameDir)\BepInEx\core\Iced.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>

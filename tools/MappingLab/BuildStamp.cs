@@ -12,12 +12,14 @@ record BuildStamp(string GameAssembly, string Generator, string Map, string Patt
     }
 
     public static BuildStamp Create(string gameAssembly, string map) =>
-        new(Hash(gameAssembly), Hash(typeof(GeneratorOptions).Assembly.Location), Hash(map), Cold.Mask);
+        new(Hash(gameAssembly), Hash(typeof(GeneratorOptions).Assembly.Location), Hash(map), Generation.Mask);
 
-    public static BuildStamp Require(string gameAssembly, string map)
+    public static BuildStamp Require(string gameAssembly, string map) => RequireHash(Hash(gameAssembly), map);
+
+    public static BuildStamp RequireHash(string gaHash, string map)
     {
         var expected = JsonSerializer.Deserialize<BuildStamp>(File.ReadAllBytes(map + ".json"));
-        var current = Create(gameAssembly, map);
+        var current = new BuildStamp(gaHash, Hash(typeof(GeneratorOptions).Assembly.Location), Hash(map), Generation.Mask);
         if (expected != current) throw new InvalidDataException("GA, generator, regex or candidate hash mismatch");
         return current;
     }

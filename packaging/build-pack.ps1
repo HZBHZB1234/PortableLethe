@@ -17,6 +17,9 @@ param(
     [string]$Version = "0.1.0",
     [string]$DoorstopDll,
     [string]$PatcherDir,
+    [string]$ShimDll,
+    [string]$InteropDll,
+    [string]$MappingSeed,
     # release notes text embedded in the published manifest (the update window shows it);
     # defaults to packaging\notes\framework-<version>.md when that file exists
     [string]$NotesFile
@@ -35,6 +38,8 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $OutDir) { $OutDir = Join-Path $here "out" }
 if (-not $DoorstopDll) { $DoorstopDll = Join-Path $here "..\doorstop\build\windows\x64\release\winhttp.dll" }
 if (-not $PatcherDir) { $PatcherDir = Join-Path $here "..\core" }
+if (-not $ShimDll) { $ShimDll = Join-Path $here "..\core\PortableLethe.Shim\bin\Release\net6.0\PortableLethe.Shim.dll" }
+if (-not $InteropDll) { $InteropDll = Join-Path $here "out\Il2CppInterop.Runtime.dll" }
 if (-not $NotesFile) {
     $guess = Join-Path $here "notes\framework-$Version.md"
     if (Test-Path $guess) { $NotesFile = $guess }
@@ -86,6 +91,12 @@ $redirectDll = Join-Path $here "..\plugins\redirect\bin\Release\net6.0\PortableL
 if (-not (Test-Path $redirectDll)) {
     throw "redirect plugin not built: $redirectDll (dotnet build plugins\redirect -c Release; needs BepInEx\interop from a first game run)"
 }
+if (-not (Test-Path $ShimDll)) {
+    throw "metadata shim not built: $ShimDll (dotnet build core\PortableLethe.Shim -c Release)"
+}
+if (-not (Test-Path $InteropDll)) {
+    throw "Il2CppInterop.Runtime with export resolution not found: $InteropDll (build HZBHZB1234/Il2CppInterop limbusprivate-unity6 and copy it to packaging\out)"
+}
 
 $staging = Join-Path $OutDir "staging"
 if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
@@ -103,10 +114,32 @@ if (Test-Path $iconSrc) {
 }
 
 # 2. BepInEx framework (no plugins, no generated interop, no caches)
-Copy-Tree (Join-Path $GameDir "BepInEx\core") (Join-Path $staging "BepInEx\core")
+#    Exclude any LCTA/Zylarnex shim and the old interop from the game dir;
+#    the PortableLethe shim and our export-aware interop are copied in below.
+Copy-Tree (Join-Path $GameDir "BepInEx\core") (Join-Path $staging "BepInEx\core") @(
+    "LctaBoot.dll", "LctaBoot.pdb", "LctaBoot.deps.json",
+    "PortableLethe.Shim.dll", "PortableLethe.Shim.pdb",
+    "Il2CppInterop.Runtime.dll"
+)
+Copy-Item $ShimDll (Join-Path $staging "BepInEx\core\PortableLethe.Shim.dll") -Force
+Copy-Item $InteropDll (Join-Path $staging "BepInEx\core\Il2CppInterop.Runtime.dll") -Force
 # only the core config ships: plugin configs (Lethe.cfg etc.) are created/updated at runtime
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "BepInEx\config") | Out-Null
 Copy-Item (Join-Path $GameDir "BepInEx\config\BepInEx.cfg") (Join-Path $staging "BepInEx\config\BepInEx.cfg") -Force
+# BepInEx must read the metadata artifact healed by PortableLethe.Shim.
+$bepCfg = Join-Path $staging "BepInEx\config\BepInEx.cfg"
+$bepText = Get-Content $bepCfg -Raw -Encoding UTF8
+if ($bepText -notmatch "(?m)^GlobalMetadataPath\s*=") {
+    throw "BepInEx.cfg has no GlobalMetadataPath key: $bepCfg"
+}
+$bepText = [regex]::Replace($bepText, "(?m)^GlobalMetadataPath\s*=.*$",
+    "GlobalMetadataPath = {BepInEx}/decrypted-metadata.dat")
+# A developer machine can have a manually installed map. Do not ship its
+# regex or managed interop directory in a normal clean package.
+$bepText = [regex]::Replace($bepText, '(?m)^UnhollowerDeobfuscationRegex[ \t]*=[^\r\n]*', 'UnhollowerDeobfuscationRegex =')
+$bepText = [regex]::Replace($bepText, '(?m)^IL2CPPInteropAssembliesPath[ \t]*=[^\r\n]*', 'IL2CPPInteropAssembliesPath = {BepInEx}')
+$bepText = [regex]::Replace($bepText, '(?m)^UpdateInteropAssemblies[ \t]*=[^\r\n]*', 'UpdateInteropAssemblies = true')
+Write-Utf8NoBom $bepCfg $bepText
 if (Test-Path (Join-Path $GameDir "BepInEx\unity-libs")) {
     Copy-Tree (Join-Path $GameDir "BepInEx\unity-libs") (Join-Path $staging "BepInEx\unity-libs")
 }
@@ -141,6 +174,14 @@ Copy-Tree (Join-Path $GameDir "dotnet") (Join-Path $staging "dotnet")
 # 5. framework settings (launcher.json is created on first run if absent)
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe") | Out-Null
 
+# Experimental isolated interop. Only enabled for a dedicated staging build.
+if ($MappingSeed) {
+    $worker = Join-Path $here "..\core\PortableLethe.Mapping.Worker"
+    & dotnet build $worker -c Release "-p:BepCore=$GameDir\BepInEx\core" --nologo -v q
+    if ($LASTEXITCODE) { throw 'Mapping worker build failed' }
+    & (Join-Path $here "stage-mapping.ps1") -Stage $staging -Seed $MappingSeed -Runtime (Join-Path $GameDir "PortableLethe\runtime") -WorkerDir (Join-Path $worker 'bin\Release\net6.0')
+}
+
 # 5b. translation override format (the built-in tables live inside winhttp.dll)
 New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe\i18n") | Out-Null
 Copy-Item (Join-Path $here "i18n-README.md") (Join-Path $staging "PortableLethe\i18n\README.md") -Force
@@ -150,7 +191,7 @@ $doorstopIni = @"
 # Managed by PortableLethe. Do not edit by hand; use the start page settings.
 [General]
 enabled = true
-target_assembly = BepInEx\core\BepInEx.Unity.IL2CPP.dll
+target_assembly = BepInEx\core\PortableLethe.Shim.dll
 redirect_output_log = false
 boot_config_override =
 ignore_disable_switch = false
