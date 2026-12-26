@@ -7,6 +7,7 @@
     <BepCore Condition="'$(BepCore)'==''">$(MSBuildProgramFiles32)\Steam\steamapps\common\Limbus Company\BepInEx\core</BepCore>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\core\PortableLethe.Mapping\PortableLethe.Mapping.csproj" />
     <Reference Include="Mono.Cecil" HintPath="$(BepCore)\Mono.Cecil.dll" Private="true" />
     <Reference Include="$(BepCore)\Cpp2IL.Core.dll;$(BepCore)\LibCpp2IL.dll;$(BepCore)\AssetRipper.Primitives.dll;$(BepCore)\AsmResolver*.dll;$(BepCore)\Iced.dll;$(BepCore)\Il2CppInterop.Generator.dll;$(BepCore)\Il2CppInterop.Common.dll;$(BepCore)\PortableLethe.Shim.dll" Private="true" />
     <Reference Include="$(BepCore)\..\..\dotnet\Microsoft.Extensions.Logging.Abstractions.dll" Private="true" />

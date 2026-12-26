@@ -52,3 +52,39 @@ try {
 - `reference` 在无 map 占位程序集和官方对照之间核对成员。键随类型重命名而变化时，单列只核对原生身份与签名的结果。`verify` 检查自建 map 行、证据、生成后的类型身份、具体字段字符串或方法 token、代理签名及插件直接引用。identity-only 不证明官方认可这个名称。方法 token 只能在同一构建内比较。
 - 插件报告只统计直接指向 Assembly-CSharp 的 TypeRef 和 MemberRef，按声明类型、名称、程序集简单名、签名和公开成员检查，统一基础类型门面和泛型位置。未模拟 CLR 完整解析、反射、Harmony 补丁、运行时路径或业务语义。0/0 表示没有这类引用。
 - 退出码 1 表示输入、生成、格式或文件错误，2 表示冲突或绑定失败，3 表示缺关键覆盖或插件依赖。0 仅代表对应命令检查通过。audit 允许未覆盖项，verify 允许有身份和签名证据的表外成员。selftest 使用内存夹具，无需真实样本。
+
+## 整份接管的离线回放
+
+独立库 `core/PortableLethe.Mapping` 只负责读取本机 v39 资源的 LETHENAMES v1 段和保存选择结果。未挂接 Shim。没有后台任务、网络请求、游戏目录写入或配置切换。以下命令接在前一节之后，使用已经通过 verify 的 draft 和 mapped。official 只为离线重建提取官方原始 gzip，写入的 .json 表示本地实验生成条件。提取成功不代表接管。
+
+~~~powershell
+$resource = 'E:\desktop\work\LimbusDecompile\logs\lethe-official-20261225\LimbusCompany_Data\il2cpp_data\Resources\System.JsonExtensions.dll-resources.dat'
+Push-Location $work
+try {
+    Invoke-MappingLab cache-test fixtures
+    Invoke-MappingLab official $resource GameAssembly.dll official
+    Invoke-MappingLab cold GameAssembly.dll global-metadata.dat unity-libs 6000.3.12f1 official-run official\official.csv.gz
+    Invoke-MappingLab reference probe\proxies\Assembly-CSharp.dll official-run\proxies\Assembly-CSharp.dll $csv official-check.json
+    Invoke-MappingLab replay cache GameAssembly.dll draft mapped $resource official-run "$game\BepInEx\plugins\Lethe.dll"
+    # 检查另一组插件。若官方缺依赖，预期退出 3，保留临时结果。
+    & "$work\runtime\dotnet.exe" --roll-forward Major "$work\app\MappingLab.dll" replay cache GameAssembly.dll draft mapped $resource official-run @plugins
+} finally { Pop-Location }
+~~~
+
+回放严格按所传插件集合检查，未知的动态调用不在判定范围内。传入某个 DLL 即将其直接引用全部视为必需。运行时是否启用该插件需由将来的启动集成决定。冷启动和回放输入均应来自可信本地归档，不接受任意第三方资源。回放依赖 run.json 和本地证据，不验证发布者签名，也未绑定每个代理 DLL 的字节。
+
+- 首先验证临时代理，再单独验证整份官方结果。两次使用相同 GA、Unity、metadata、生成器、正则和方法引用扫描设置。检查样本的关键类型原生身份、三个字段代理和插件直接依赖。发布方程序集标识只作诊断。回放失败不会混入任何官方条目。
+- 缓存按 GA、环境、插件集合、模式、正则和扫描设置分区。环境标识由调用方提供，回放示例使用 metadata、Unity 和生成器。生产集成仍需包括其余依赖、Unity 库和验证逻辑版本。原版模式跳过缓存操作。读取缓存不触发网络检查。
+- 对有效字典按键排序后比较，忽略来源、行序、换行符和 gzip 时间戳。同内容官方确认不会请求重建。新内容经回调通过后以同目录临时文件替换状态，保留上一个有效结果。Rollback 退回同分区前一份并阻止立即重复采用刚退回的内容。验证回调异常会向上传播，旧状态保持不变。状态整体损坏时视为未命中。
+- 这是本地选择和回滚层，尚无下载信任校验、官方历史结构基线更新、实际部署或启动时缓存失效管理。不要把实验侧文件复制进游戏目录。
+
+### 12-24 构建回放结果
+
+2026-12-26 在框架自带的 .NET 9.0.11 上执行。17 项原有夹具和 31 项缓存夹具通过。官方原始 gzip SHA-256 为 DE10A355DC10394E197BC3F487DAB8643C73E34DAE771B4089E074CAE1539D11。官方头部的生成器和 Cpp2IL 标识与本地不同，使用本地生成器重建后 279 个成员的原生身份与签名均可核对。其中 24 个占位键随重命名变化。
+
+| 插件检查范围 | 临时结果 | 官方重建结果 | 缓存决策 |
+|---|---:|---:|---|
+| Lethe.dll | 880/880 | 880/880 | 整份切换，重新打开缓存仍是官方，重复输入无需重建 |
+| 12 个 DLL 的直接引用合计 | 2464/2464 | 2459/2464 | 保留临时结果，返回 3 |
+
+第二种情况缺少 LimbusPacketDump 引用的 Server.HttpApiSchema.get_URL、get_ResponseEvent、get_PacketId、get_UUID 和 get_RequestJson。此处模拟所有插件都必需，不代表实际启用状态，也未进行游戏实机验证。

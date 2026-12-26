@@ -5,6 +5,22 @@ using Mono.Cecil;
 
 try
 {
+    if (args.FirstOrDefault() == "replay") { Environment.ExitCode = Replay.Run(args); return; }
+    if (args.Length == 2 && args[0] == "cache-test") { CacheFixtures.Run(args[1]); return; }
+    if (args.Length == 4 && args[0] == "official")
+    {
+        using var resource = File.OpenRead(args[1]);
+        var names = PortableLethe.Mapping.NamesSection.Read(resource);
+        if (names.Pattern != Cold.Mask || !names.ScanMethodRefs || names.GameAssembly != BuildStamp.Hash(args[2]))
+            throw new InvalidDataException("Incompatible official map");
+        if (Directory.Exists(args[3])) throw new IOException("Use a new directory");
+        Directory.CreateDirectory(args[3]);
+        var map = Path.Combine(args[3], "official.csv.gz");
+        using (var file = File.Open(map, FileMode.CreateNew, FileAccess.Write)) file.Write(names.Map);
+        Audit.Save(map + ".json", BuildStamp.Create(args[2], map));
+        Console.WriteLine($"Extracted for offline validation only. Cpp2IL={names.Cpp2Il} generator={names.Interop}");
+        return;
+    }
     if (args.Length == 1 && args[0] == "selftest") { Fixtures.Run(); return; }
     if (args.FirstOrDefault() == "reference") { Environment.ExitCode = Verify.Reference(args); return; }
     if (args.FirstOrDefault() == "verify") { Environment.ExitCode = Verify.Run(args); return; }
@@ -17,7 +33,7 @@ try
     }
     if (args.FirstOrDefault() == "draft") { Draft.Run(args); return; }
     if (args.FirstOrDefault() == "audit") { Environment.ExitCode = Audit.Run(args); return; }
-    if (args.Length < 3) throw new ArgumentException("Commands: seed, match, match-dummy, cold, draft, audit, reference, plugins, verify, selftest. See README.md.");
+    if (args.Length < 3) throw new ArgumentException("Commands: seed, match, match-dummy, cold, draft, audit, reference, plugins, verify, official, replay, cache-test, selftest. See README.md.");
     var mask = new Regex(Cold.Mask, RegexOptions.CultureInvariant);
     const string prefix = "NativeFieldInfoPtr_";
     string TypeKey(TypeReference t)

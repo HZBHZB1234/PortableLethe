@@ -4,7 +4,7 @@ using Il2CppInterop.Generator;
 
 record BuildStamp(string GameAssembly, string Generator, string Map, string Pattern)
 {
-    static string Hash(string path)
+    public static string Hash(string path)
     {
         using var stream = File.OpenRead(path);
         using var sha = SHA256.Create();
