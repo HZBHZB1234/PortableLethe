@@ -93,14 +93,16 @@ Invoke-Gh @("release", "create", "v$PackVersion", $packZip, $packManifest,
 # 3. interop build (source of truth for the fork branch)
 if (-not $SkipInterop) {
     $src = $null
-    if (Test-Path $gameInterop) { $src = $gameInterop }
-    elseif (Test-Path (Join-Path $out "Il2CppInterop.Runtime.dll")) { $src = Join-Path $out "Il2CppInterop.Runtime.dll" }
+    # Prefer the fork build staged under packaging\out: the copy installed in
+    # the game directory may be an older LCTA/interop build.
+    if (Test-Path (Join-Path $out "Il2CppInterop.Runtime.dll")) { $src = Join-Path $out "Il2CppInterop.Runtime.dll" }
+    elseif (Test-Path $gameInterop) { $src = $gameInterop }
     if ($src) {
         $target = Join-Path $out "Il2CppInterop.Runtime.dll"
         if ($src -ne $target) { Copy-Item $src $target -Force }
         Invoke-Gh @("release", "create", "interop-unity6-$Version", $target,
                      "-R", $InteropRepo, "--title", "interop $Version",
-                     "--notes", "Il2CppInterop.Runtime 1.5.3 with Unity 6000 signatures (see branch limbusprivate-unity6).")
+                     "--notes", "Il2CppInterop.Runtime 1.5.3 with Unity 6000 signatures and runtime il2cpp_mappings.txt export resolution (see branch limbusprivate-unity6).")
     }
     else {
         Write-Warning "Il2CppInterop.Runtime.dll not found; skipping interop release"

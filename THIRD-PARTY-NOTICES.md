@@ -6,6 +6,7 @@
 | .NET (CoreCLR / ASP.NET Core runtime) | https://github.com/dotnet/runtime | MIT | 否 |
 | yyjson | https://github.com/ibireme/yyjson | MIT | 否 |
 | miniz | https://github.com/richgel999/miniz | MIT | 否 |
+| MinHook | https://github.com/TsudaKageyu/minhook | BSD-2-Clause | 否 |
 | K4os.Compression.LZ4 | https://github.com/MiloszKrajewski/K4os.Compression.LZ4 | MIT | 否 |
 | Unity base libraries | https://unity.bepinex.dev/libraries/ | 随 BepInEx 分发惯例 | 否 |
 | chnroutes2 | https://github.com/misakaio/chnroutes2 | APNIC delegated stats 聚合 | 否 |
