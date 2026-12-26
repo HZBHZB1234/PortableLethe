@@ -10,6 +10,9 @@ namespace PortableLethe.Mapping;
 internal static class ReadyState
 {
     static string State(string root) => Path.Combine(root, "PortableLethe", "state", "mapping");
+    internal const string ManagerStamp = "assembly-hash.txt";
+    internal static string ManagerLibraries(string root) => Path.Combine(State(root), "unity-libs");
+    internal static string ManagerMap(string root) => Path.Combine(root, "BepInEx", "DeobfuscationMap.csv.gz");
     static string Ready(string root, string mode) => Path.Combine(State(root), mode switch
     {
         "official" => "ready-official.v1",
@@ -44,7 +47,11 @@ internal static class ReadyState
         var text = new StringBuilder();
         var bep = Path.Combine(root, "BepInEx");
         var home = Path.Combine(root, "PortableLethe", "mapping");
-        Append(text, new FileInfo(Path.Combine(root, "GameAssembly.dll")));
+        var gameAssembly = new FileInfo(Path.Combine(root, "GameAssembly.dll"));
+        var alternate = Environment.GetEnvironmentVariable("BEPINEX_GAME_ASSEMBLY_PATH");
+        if (alternate != null && !string.Equals(Path.GetFullPath(alternate), gameAssembly.FullName, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("GameAssembly override conflicts with managed interop");
+        Append(text, gameAssembly);
         Append(text, new FileInfo(Path.Combine(root, "UnityPlayer.dll")));
         Append(text, new FileInfo(Path.Combine(bep, "decrypted-metadata.dat")));
         Append(text, new FileInfo(Path.Combine(home, "seed.gz")));
@@ -53,6 +60,10 @@ internal static class ReadyState
         DirectoryStamp(text, Path.Combine(bep, "core"), true);
         DirectoryStamp(text, Path.Combine(bep, "unity-libs"), true);
         DirectoryStamp(text, home, true);
+        text.Append("InteropManager/\n");
+        var map = new FileInfo(ManagerMap(root));
+        if (map.Exists) Append(text, map);
+        if (Directory.Exists(ManagerLibraries(root))) DirectoryStamp(text, ManagerLibraries(root), true);
         return text.ToString();
     }
 
@@ -68,7 +79,11 @@ internal static class ReadyState
         var proof = Path.Combine(build, "official-proof");
         if (Directory.Exists(proof)) DirectoryStamp(text, proof, false);
         if (Directory.Exists(draft) || !Directory.Exists(proof)) DirectoryStamp(text, draft, false);
-        DirectoryStamp(text, Path.Combine(state, "interop"), false);
+        var interop = Path.Combine(state, "interop");
+        DirectoryStamp(text, interop, false);
+        var marker = new FileInfo(Path.Combine(interop, ManagerStamp));
+        if (!marker.Exists || marker.Length != 32) throw new IOException("Missing InteropManager stamp");
+        text.Append(Convert.ToHexString(File.ReadAllBytes(marker.FullName))).Append('\n');
         return text.ToString();
     }
 

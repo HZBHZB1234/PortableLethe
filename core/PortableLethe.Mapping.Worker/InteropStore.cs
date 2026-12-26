@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using PortableLethe.Mapping;
 
 // Only move complete, inventoried worker outputs. BepInEx/interop is never
 // a source or destination. The caller holds the launch lock during swaps.
@@ -46,7 +47,9 @@ internal sealed class InteropStore
             var name = Path.GetFileName(file);
             if ((File.GetAttributes(file) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
                 throw new IOException("Unexpected directory or link in interop");
-            if (name != Receipt) files.Add(name, BuildStamp.Hash(file));
+            // The mutable BepInEx stamp belongs to the launch snapshot, not the
+            // immutable proxy set. It can be repaired without replacing the slot.
+            if (name != Receipt && name != ReadyState.ManagerStamp) files.Add(name, BuildStamp.Hash(file));
         }
         return files;
     }

@@ -176,6 +176,9 @@ New-Item -ItemType Directory -Force -Path (Join-Path $staging "PortableLethe") |
 
 # Experimental isolated interop. Only enabled for a dedicated staging build.
 if ($MappingSeed) {
+    $progressDir = Join-Path $here "..\core\PortableLethe.Progress"
+    & (Join-Path $progressDir "build.ps1")
+    Copy-Item -LiteralPath (Join-Path $progressDir "bin\PortableLethe.Progress.exe") -Destination (Join-Path $staging "PortableLethe")
     $worker = Join-Path $here "..\core\PortableLethe.Mapping.Worker"
     & dotnet build $worker -c Release "-p:BepCore=$GameDir\BepInEx\core" --nologo -v q
     if ($LASTEXITCODE) { throw 'Mapping worker build failed' }

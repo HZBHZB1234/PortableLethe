@@ -96,6 +96,9 @@ namespace Doorstop
                     WorkingDirectory = state, UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardOutput = true, RedirectStandardError = true
                 };
+                start.Environment["PL_PROGRESS"] = "1";
+                start.StandardOutputEncoding = System.Text.Encoding.UTF8;
+                start.StandardErrorEncoding = System.Text.Encoding.UTF8;
                 start.Environment["DOTNET_ROOT"] = runtime;
                 start.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";
                 var request = Path.Combine(paths.ConfigDir, "mapping.rollback");
@@ -112,12 +115,19 @@ namespace Doorstop
                     start.ArgumentList.Add(arg);
                 log("Starting isolated mapping worker: " + Profile(mode));
                 using var process = Process.Start(start) ?? throw new IOException("Mapping worker did not start");
-                var output = process.StandardOutput.ReadToEndAsync();
-                var errors = process.StandardError.ReadToEndAsync();
+                var logGate = new object();
+                async System.Threading.Tasks.Task Drain(StreamReader reader)
+                {
+                    string line;
+                    while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) != null)
+                    {
+                        try { lock (logGate) log(line); } catch (Exception) { }
+                    }
+                }
+                var output = Drain(process.StandardOutput);
+                var errors = Drain(process.StandardError);
                 process.WaitForExit();
-                log(output.GetAwaiter().GetResult());
-                string error = errors.GetAwaiter().GetResult();
-                if (error.Length > 0) log(error);
+                System.Threading.Tasks.Task.WhenAll(output, errors).GetAwaiter().GetResult();
                 if (process.ExitCode != 0 || !File.Exists(Path.Combine(state, "interop", "Assembly-CSharp.dll")) ||
                     !CheckConfig(paths, Environment.GetCommandLineArgs()))
                     throw new InvalidDataException("Mapping preparation failed, exit " + process.ExitCode);

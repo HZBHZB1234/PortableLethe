@@ -188,12 +188,27 @@ namespace Doorstop
             }
             catch (Exception e) { TraceAndLog("cannot create shim directories: " + e); }
 
+            using var progress = new StartupProgress(gameRoot);
+            try
+            {
+                PrepareAndForward(p, progress, mode, gameRoot, coreDir);
+            }
+            catch (Exception ex)
+            {
+                progress.Fail(ex.Message);
+                throw;
+            }
+        }
+
+        private static void PrepareAndForward(CachePaths p, StartupProgress progress, string mode, string gameRoot, string coreDir)
+        {
             MetadataCache.Config.WriteDefault(p.ConfigFile);
 
             Action<string> log = s =>
             {
                 try { Console.WriteLine("[PortableLethe.Shim] " + s); } catch (Exception) { }
                 MetadataCache.Log(p, s);
+                progress.Report(s);
             };
 
             log("=== PortableLethe metadata heal start ===");
@@ -211,6 +226,7 @@ namespace Doorstop
             bool valid = MetadataCache.ExistingArtifactUsable(p, out why);
             if (!valid)
             {
+                progress.Fail("Metadata: " + r.Reason + " (" + why + ")");
                 TraceAndLog("no usable decrypted metadata for this GameAssembly (" + why + "); BepInEx branch skipped");
                 return;
             }
@@ -219,6 +235,7 @@ namespace Doorstop
 
             MappingBoot.Prepare(p, r, mode, log);
             log("=== PortableLethe metadata and mapping ready, forwarding to BepInEx ===");
+            progress.Handoff();
             ForwardToBepInEx(gameRoot, coreDir);
         }
 

@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Include="Entrypoint.cs" />
     <Compile Include="MappingBoot.cs" />
+    <Compile Include="StartupProgress.cs" />
     <Compile Include="..\PortableLethe.Mapping\ReadyState.cs" Link="ReadyState.cs" />
     <Compile Include="Metadata\*.cs" />
   </ItemGroup>

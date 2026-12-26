@@ -14,12 +14,25 @@ internal static class Preparation
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = AppContext.BaseDirectory
+            WorkingDirectory = AppContext.BaseDirectory,
+            RedirectStandardOutput = GenerationTrace.Progress,
+            RedirectStandardError = GenerationTrace.Progress
         };
+        if (GenerationTrace.Progress)
+            start.StandardOutputEncoding = start.StandardErrorEncoding = System.Text.Encoding.UTF8;
         foreach (var arg in new[] { "--roll-forward", "Major", typeof(Preparation).Assembly.Location, command }.Concat(args))
             start.ArgumentList.Add(arg);
         using var child = Process.Start(start) ?? throw new IOException("Cannot start interop generator");
+        static async Task Forward(StreamReader reader, TextWriter destination)
+        {
+            while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                destination.WriteLine(line);
+        }
+        var streams = GenerationTrace.Progress
+            ? Task.WhenAll(Forward(child.StandardOutput, Console.Out), Forward(child.StandardError, Console.Error))
+            : Task.CompletedTask;
         child.WaitForExit();
+        streams.GetAwaiter().GetResult();
         if (child.ExitCode != 0) throw new IOException("Generator failed: " + child.ExitCode);
     }
 
@@ -88,6 +101,7 @@ internal static class Preparation
                 {
                     Console.WriteLine("Generating temporary mapping and final proxies in one pass");
                     generateSingle(runtime, inputs.Append(output).ToArray());
+                    GenerationTrace.Report("verify", 90);
                     var fresh = Path.Combine(output, "draft");
                     var rows = ReadDraft(fresh, gaHash);
                     var path = Path.Combine(output, "proxies");
@@ -127,6 +141,7 @@ internal static class Preparation
                 generate(runtime, inputs.Concat(new[] { output, gzip }).ToArray());
                 path = Path.Combine(output, "proxies");
             }
+            GenerationTrace.Report("verify", 94);
             Proof? newProof = null;
             if (official)
             {
@@ -193,9 +208,14 @@ internal static class Preparation
         var active = decision.Active ?? throw new InvalidDataException("No usable mapping: " + decision.Reason);
         if (validated != Key(active.Id) && !Check(active.Gzip, active.Official))
             throw new InvalidDataException("Cached interop validation failed");
+        var managerStamp = BepInExStamp.Compute(root);
         if (original != ReadyState.Inputs(root))
             throw new IOException("Inputs changed before activation");
+        GenerationTrace.Report("activate", 97);
         store.Activate(Key(active.Id));
+        BepInExStamp.Write(store.Active, managerStamp);
+        if (original != ReadyState.Inputs(root))
+            throw new IOException("Inputs changed during activation");
         ReadyState.Publish(root, mode, gaHash, mdHash, env, cache.StateFile, original);
         Console.WriteLine($"Ready: {mode} {decision.Reason} official={active.Official} id={active.Id}");
     }

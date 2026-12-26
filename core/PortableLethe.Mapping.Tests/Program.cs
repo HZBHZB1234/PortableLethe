@@ -64,8 +64,42 @@ if (args.Length == 0)
         PortableLethe.Mapping.ReadyState.Inputs(temp));
     bool Hit() => PortableLethe.Mapping.ReadyState.Matches(temp, "private", gaHash, mdHash);
     Require(!Hit(), "no success record");
+    var stamp = Path.Combine(inventory.Active, "assembly-hash.txt");
+    Reject(Mark, "ready without manager stamp");
+    BepInExStamp.Write(inventory.Active, new string('a', 32));
     Mark();
     Require(Hit(), "fast path");
+    var stampTime = File.GetLastWriteTimeUtc(stamp);
+    File.WriteAllText(stamp, new string('b', 32));
+    File.SetLastWriteTimeUtc(stamp, stampTime);
+    Require(!Hit(), "manager stamp content changed");
+    File.Delete(stamp);
+    Require(!Hit(), "manager stamp missing");
+    var managerMap = Path.Combine(p.BepInExDir, "DeobfuscationMap.csv.gz");
+    var managerLib = Path.Combine(Directory.CreateDirectory(Path.Combine(state, "unity-libs")).FullName, "测试.dll");
+    var managerCore = Path.Combine(p.BepInExDir, "core");
+    var self = typeof(InteropStore).Assembly;
+    foreach (var dll in new[] { "Il2CppInterop.Generator.dll", "Cpp2IL.Core.dll" })
+        File.Copy(self.Location, Path.Combine(managerCore, dll));
+    string Expected(string input) => Convert.ToHexString(System.Security.Cryptography.MD5.HashData(
+        System.Text.Encoding.UTF8.GetBytes(input + self.GetName().Version + self.GetName().Version))).ToLowerInvariant();
+    File.WriteAllText(Path.Combine(p.BepInExDir, "unity-libs", "unrelated.dll"), "ignored");
+    Require(BepInExStamp.Compute(temp) == Expected("ok"), "manager base path and assembly versions");
+    BepInExStamp.Write(inventory.Active, BepInExStamp.Compute(temp));
+    Mark();
+    File.WriteAllText(managerMap, "map");
+    Require(!Hit(), "manager map added");
+    Mark();
+    File.WriteAllText(managerLib, "lib");
+    Require(!Hit(), "manager library added");
+    var expected = Expected("ok测试.dlllibmap");
+    Require(BepInExStamp.Compute(temp) == expected, "manager UTF-8 filename, library and rename map order");
+    BepInExStamp.Write(inventory.Active, expected);
+    Require(File.ReadAllBytes(stamp).SequenceEqual(System.Text.Encoding.ASCII.GetBytes(expected)), "raw lowercase stamp, no BOM or newline");
+    Mark();
+    File.Delete(managerMap);
+    Require(!Hit(), "manager map removed");
+    Mark();
     Require(!PortableLethe.Mapping.ReadyState.Matches(temp, "official", gaHash, mdHash), "mode isolation");
     Require(!PortableLethe.Mapping.ReadyState.Matches(temp, "private", mdHash, mdHash), "different build");
     File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(p.BepInExDir, "plugins")).FullName, "bad.dll"), "invalid");
@@ -108,9 +142,22 @@ if (args.Length == 0)
     Require(store.Find(b) == store.Active, "new slot activated");
     store.Activate(a);
     Require(store.Find(a) == store.Active, "old slot restored");
+    BepInExStamp.Write(store.Active, expected);
+    Require(store.Find(a) == store.Active, "legacy slot accepts manager stamp");
+    store.Activate(b);
+    store.Activate(a);
+    Require(File.ReadAllText(Path.Combine(store.Active, "assembly-hash.txt")) == expected, "rollback preserves stamp");
     File.WriteAllText(Path.Combine(store.Active, "custom.dll"), "user");
     Reject(() => store.Activate(b), "unowned file");
     Require(File.ReadAllText(Path.Combine(store.Active, "custom.dll")) == "user", "unowned file retained");
+    return;
+}
+
+// Read-only compatibility check against the value reported by InteropManager.
+if (args.Length == 3 && args[0] == "check-stamp")
+{
+    var actual = BepInExStamp.Compute(Path.GetFullPath(args[1]));
+    Require(actual == args[2], "InteropManager hash " + actual);
     return;
 }
 
