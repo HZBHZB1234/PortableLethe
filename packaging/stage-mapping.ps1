@@ -3,7 +3,6 @@
 param(
     [Parameter(Mandatory)][string]$Stage,
     [Parameter(Mandatory)][string]$Seed,
-    [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$WorkerDir
 )
 $ErrorActionPreference = 'Stop'
@@ -15,8 +14,9 @@ $cfg = Join-Path $Stage 'BepInEx\config\BepInEx.cfg'
 foreach ($path in @($app, $flag, (Join-Path $pl 'runtime'), (Join-Path $Stage 'BepInEx\interop'))) {
     if (Test-Path -LiteralPath $path) { throw "Use a fresh stage, found $path" }
 }
-foreach ($path in @($Seed, $cfg, (Join-Path $Runtime 'dotnet.exe'), (Join-Path $WorkerDir 'PortableLethe.Mapping.Worker.dll'),
-    (Join-Path $WorkerDir 'PortableLethe.Mapping.Worker.deps.json'), (Join-Path $WorkerDir 'PortableLethe.Mapping.Worker.runtimeconfig.json'),
+$hostName = 'PortableLethe.Mapping.Host.exe'
+foreach ($path in @($Seed, $cfg, (Join-Path $WorkerDir $hostName), (Join-Path $WorkerDir 'PortableLethe.Mapping.Worker.dll'),
+    (Join-Path $Stage 'dotnet\coreclr.dll'), (Join-Path $Stage 'dotnet\System.Private.CoreLib.dll'),
     (Join-Path $Stage 'BepInEx\unity-libs\UnityEngine.CoreModule.dll'))) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing required input $path" }
 }
@@ -42,10 +42,13 @@ for ($i = 0; $i -lt $lines.Length; $i++) {
 if ($settings.Count) { throw "Missing IL2CPP settings: $($settings.Keys)" }
 New-Item -ItemType Directory -Path $app | Out-Null
 New-Item -ItemType Directory -Path (Split-Path -Parent $flag) -Force | Out-Null
-Copy-Item -LiteralPath $Runtime -Destination (Join-Path $pl 'runtime') -Recurse
-Get-ChildItem -LiteralPath $WorkerDir -File | Where-Object { $_.Extension -eq '.dll' -or $_.Name -match '^PortableLethe\.Mapping\.Worker\.(deps|runtimeconfig)\.json$' } |
+# The native entry point resolves only the flat CoreCLR already packaged for BepInEx.
+Copy-Item -LiteralPath (Join-Path $WorkerDir $hostName) -Destination $app
+Get-ChildItem -LiteralPath $WorkerDir -File -Filter '*.dll' |
     Copy-Item -Destination $app
 Copy-Item -LiteralPath $Seed -Destination (Join-Path $app 'seed.gz')
+& (Join-Path $app $hostName) check-runtime
+if ($LASTEXITCODE) { throw "Staged mapping host failed its runtime check ($LASTEXITCODE)" }
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllLines($cfg, $lines, $utf8)
 [IO.File]::WriteAllText($flag, 'v1', $utf8)

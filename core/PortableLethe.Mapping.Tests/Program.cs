@@ -49,13 +49,16 @@ if (args.Length == 0)
     string env = new string('A', 64), gaHash = new string('B', 64), mdHash = new string('C', 64);
     var mapFile = Path.Combine(Directory.CreateDirectory(Path.Combine(state, "mapping-v1")).FullName, env + ".json");
     var app = Directory.CreateDirectory(Path.Combine(p.RootDir, "mapping")).FullName;
+    var runtimeDir = Directory.CreateDirectory(Path.Combine(temp, "dotnet")).FullName;
+    var hostFile = Path.Combine(app, "PortableLethe.Mapping.Host.exe");
+    var clrFile = Path.Combine(runtimeDir, "coreclr.dll");
     var draftDir = Directory.CreateDirectory(Path.Combine(state, "builds", env, "draft")).FullName;
     Directory.CreateDirectory(Path.Combine(p.BepInExDir, "core"));
     Directory.CreateDirectory(Path.Combine(p.BepInExDir, "unity-libs"));
     Directory.CreateDirectory(inventory.Active);
     var proxy = Path.Combine(inventory.Active, "Assembly-CSharp.dll");
     var gaFile = Path.Combine(temp, "GameAssembly.dll");
-    foreach (var file in new[] { mapFile, proxy, gaFile, p.Artifact, Path.Combine(temp, "UnityPlayer.dll"),
+    foreach (var file in new[] { mapFile, proxy, gaFile, hostFile, clrFile, p.Artifact, Path.Combine(temp, "UnityPlayer.dll"),
         Path.Combine(app, "seed.gz"), Path.Combine(app, "worker.dll"), Path.Combine(draftDir, "candidate.csv.gz"),
         Path.Combine(inventory.Active, InteropStore.Receipt), Path.Combine(inventory.Active, "MethodXrefScanCache.db"),
         Path.Combine(inventory.Active, "MethodAddressToToken.db") })
@@ -69,6 +72,12 @@ if (args.Length == 0)
     BepInExStamp.Write(inventory.Active, new string('a', 32));
     Mark();
     Require(Hit(), "fast path");
+    File.AppendAllText(hostFile, "updated");
+    Require(!Hit(), "mapping host changed");
+    Mark();
+    File.AppendAllText(clrFile, "updated");
+    Require(!Hit(), "CoreCLR changed");
+    Mark();
     var stampTime = File.GetLastWriteTimeUtc(stamp);
     File.WriteAllText(stamp, new string('b', 32));
     File.SetLastWriteTimeUtc(stamp, stampTime);

@@ -88,10 +88,12 @@ namespace Doorstop
             lease = File.Open(Path.Combine(state, "launch.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
             try
             {
-                var runtime = Path.Combine(paths.RootDir, "runtime");
-                var worker = Path.Combine(paths.RootDir, "mapping", "PortableLethe.Mapping.Worker.dll");
+                var home = Path.Combine(paths.RootDir, "mapping");
+                var worker = Path.Combine(home, "PortableLethe.Mapping.Worker.dll");
                 if (!File.Exists(worker)) throw new FileNotFoundException("Missing mapping worker", worker);
-                var start = new ProcessStartInfo(Path.Combine(runtime, "dotnet.exe"))
+                var host = Path.Combine(home, ReadyState.WorkerHost);
+                if (!File.Exists(host)) throw new FileNotFoundException("Missing mapping host", host);
+                var start = new ProcessStartInfo(host)
                 {
                     WorkingDirectory = state, UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardOutput = true, RedirectStandardError = true
@@ -99,8 +101,6 @@ namespace Doorstop
                 start.Environment["PL_PROGRESS"] = "1";
                 start.StandardOutputEncoding = System.Text.Encoding.UTF8;
                 start.StandardErrorEncoding = System.Text.Encoding.UTF8;
-                start.Environment["DOTNET_ROOT"] = runtime;
-                start.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";
                 var request = Path.Combine(paths.ConfigDir, "mapping.rollback");
                 string expected = Profile(mode) + " " + metadata.GaSha256;
                 bool rollback = File.Exists(request) && File.ReadAllText(request).Trim() == expected;
@@ -110,7 +110,7 @@ namespace Doorstop
                     log("Mapping ready: " + Profile(mode) + " (fast path)");
                     return;
                 }
-                foreach (var arg in new[] { "--roll-forward", "Major", worker, rollback ? "rollback" : "prepare",
+                foreach (var arg in new[] { rollback ? "rollback" : "prepare",
                     Profile(mode), metadata.GaSha256, metadata.ArtifactSha256 })
                     start.ArgumentList.Add(arg);
                 log("Starting isolated mapping worker: " + Profile(mode));

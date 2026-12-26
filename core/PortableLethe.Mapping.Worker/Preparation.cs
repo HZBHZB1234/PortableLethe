@@ -8,9 +8,9 @@ internal static class Preparation
     static string DigestFiles(IEnumerable<string> files) => InteropStore.Id(string.Join("\n",
         files.OrderBy(x => x, StringComparer.Ordinal).Select(f => Path.GetFileName(f) + "=" + BuildStamp.Hash(f))));
 
-    static void StartGenerator(string runtime, string[] args, string command)
+    static void StartGenerator(string host, string[] args, string command)
     {
-        var start = new ProcessStartInfo(runtime)
+        var start = new ProcessStartInfo(host)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -20,8 +20,8 @@ internal static class Preparation
         };
         if (GenerationTrace.Progress)
             start.StandardOutputEncoding = start.StandardErrorEncoding = System.Text.Encoding.UTF8;
-        foreach (var arg in new[] { "--roll-forward", "Major", typeof(Preparation).Assembly.Location, command }.Concat(args))
-            start.ArgumentList.Add(arg);
+        start.ArgumentList.Add(command);
+        foreach (var arg in args) start.ArgumentList.Add(arg);
         using var child = Process.Start(start) ?? throw new IOException("Cannot start interop generator");
         static async Task Forward(StreamReader reader, TextWriter destination)
         {
@@ -56,7 +56,7 @@ internal static class Preparation
         ReadyState.Invalidate(root, mode);
         var store = new InteropStore(state);
         var original = ReadyState.Inputs(root);
-        var runtime = Path.Combine(pl, "runtime", "dotnet.exe");
+        var host = Path.Combine(home, ReadyState.WorkerHost);
         var ga = Path.Combine(root, "GameAssembly.dll");
         var metadata = Path.Combine(bep, "decrypted-metadata.dat");
         var libs = Path.Combine(bep, "unity-libs");
@@ -69,7 +69,8 @@ internal static class Preparation
             if (BuildStamp.Hash(ga) != gaHash || BuildStamp.Hash(metadata) != mdHash)
                 throw new InvalidDataException("Shim metadata or GameAssembly fingerprint differs");
             var dependencies = new[] { core, libs, home }.SelectMany(d => Directory.GetFiles(d, "*.dll"))
-                .Append(Path.Combine(home, "seed.gz")).Append(Path.Combine(root, "UnityPlayer.dll"));
+                .Append(Path.Combine(home, "seed.gz")).Append(Path.Combine(root, "UnityPlayer.dll"))
+                .Append(host).Append(Path.Combine(root, "dotnet", "coreclr.dll"));
             return InteropStore.Id(string.Join("|", gaHash, mdHash, unity, Generation.Mask, DigestFiles(dependencies)));
         }
         var env = EnvironmentId();
@@ -100,7 +101,7 @@ internal static class Preparation
                 try
                 {
                     Console.WriteLine("Generating temporary mapping and final proxies in one pass");
-                    generateSingle(runtime, inputs.Append(output).ToArray());
+                    generateSingle(host, inputs.Append(output).ToArray());
                     GenerationTrace.Report("verify", 90);
                     var fresh = Path.Combine(output, "draft");
                     var rows = ReadDraft(fresh, gaHash);
@@ -120,7 +121,7 @@ internal static class Preparation
             }
             var probe = Fresh();
             Console.WriteLine("Generating native identities and placeholders");
-            generate(runtime, inputs.Append(probe).ToArray());
+            generate(host, inputs.Append(probe).ToArray());
             var legacy = Path.Combine(probe, "draft");
             ReadDraft(legacy, gaHash);
             CheckBuild();
@@ -138,7 +139,7 @@ internal static class Preparation
                 var gzip = output + ".csv.gz";
                 using (var file = File.Open(gzip, FileMode.CreateNew, FileAccess.Write)) file.Write(bytes);
                 Console.WriteLine($"Generating proxies official={official} key={key}");
-                generate(runtime, inputs.Concat(new[] { output, gzip }).ToArray());
+                generate(host, inputs.Concat(new[] { output, gzip }).ToArray());
                 path = Path.Combine(output, "proxies");
             }
             GenerationTrace.Report("verify", 94);

@@ -3,6 +3,15 @@ using AssetRipper.Primitives;
 try
 {
     if (GenerationTrace.Progress) Console.OutputEncoding = System.Text.Encoding.UTF8;
+    if (args.Length == 1 && args[0] == "check-runtime")
+    {
+        var dotnet = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "dotnet"));
+        var core = Path.GetDirectoryName(typeof(object).Assembly.Location);
+        if (Environment.Version.Major != 6 || !string.Equals(dotnet, core, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Expected bundled .NET 6 in " + dotnet + ", found " + core);
+        Console.WriteLine($"Mapping host .NET {Environment.Version}, single-pass={SinglePass.Available}");
+        return 0;
+    }
     if (args.Length == 4 && args[0] is "prepare" or "rollback")
     {
         var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", ".."));

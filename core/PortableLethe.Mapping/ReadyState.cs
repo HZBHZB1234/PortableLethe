@@ -11,6 +11,7 @@ internal static class ReadyState
 {
     static string State(string root) => Path.Combine(root, "PortableLethe", "state", "mapping");
     internal const string ManagerStamp = "assembly-hash.txt";
+    internal const string WorkerHost = "PortableLethe.Mapping.Host.exe";
     internal static string ManagerLibraries(string root) => Path.Combine(State(root), "unity-libs");
     internal static string ManagerMap(string root) => Path.Combine(root, "BepInEx", "DeobfuscationMap.csv.gz");
     static string Ready(string root, string mode) => Path.Combine(State(root), mode switch
@@ -55,6 +56,8 @@ internal static class ReadyState
         Append(text, new FileInfo(Path.Combine(root, "UnityPlayer.dll")));
         Append(text, new FileInfo(Path.Combine(bep, "decrypted-metadata.dat")));
         Append(text, new FileInfo(Path.Combine(home, "seed.gz")));
+        Append(text, new FileInfo(Path.Combine(home, WorkerHost)));
+        Append(text, new FileInfo(Path.Combine(root, "dotnet", "coreclr.dll")));
         var offer = new FileInfo(Path.Combine(home, "official.dat"));
         if (offer.Exists) Append(text, offer);
         DirectoryStamp(text, Path.Combine(bep, "core"), true);

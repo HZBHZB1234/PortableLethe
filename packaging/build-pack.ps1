@@ -4,7 +4,7 @@
 #
 # The pack contains ONLY the framework layer:
 #   winhttp.dll (our doorstop), icon.ico, doorstop_config.ini, dotnet/, BepInEx/{core,config,patchers,unity-libs},
-#   PortableLethe/{launcher.json, i18n, host}
+#   PortableLethe/{i18n, host} and, with -MappingSeed, the mapping tools and progress UI
 #
 # Deliberately excluded (fetched/generated at runtime):
 #   server packages, mods (BepInEx/plugins), static data, .NET runtime for the server,
@@ -182,7 +182,8 @@ if ($MappingSeed) {
     $worker = Join-Path $here "..\core\PortableLethe.Mapping.Worker"
     & dotnet build $worker -c Release "-p:BepCore=$GameDir\BepInEx\core" --nologo -v q
     if ($LASTEXITCODE) { throw 'Mapping worker build failed' }
-    & (Join-Path $here "stage-mapping.ps1") -Stage $staging -Seed $MappingSeed -Runtime (Join-Path $GameDir "PortableLethe\runtime") -WorkerDir (Join-Path $worker 'bin\Release\net6.0')
+    & (Join-Path $worker 'build-host.ps1')
+    & (Join-Path $here "stage-mapping.ps1") -Stage $staging -Seed $MappingSeed -WorkerDir (Join-Path $worker 'bin\Release\net6.0')
 }
 
 # 5b. translation override format (the built-in tables live inside winhttp.dll)
