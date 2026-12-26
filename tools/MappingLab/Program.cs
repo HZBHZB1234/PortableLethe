@@ -5,6 +5,7 @@ using Mono.Cecil;
 
 try
 {
+    if (args.FirstOrDefault() == "compare") { Equivalence.Run(args); return; }
     if (args.FirstOrDefault() == "replay") { Environment.ExitCode = Replay.Run(args); return; }
     if (args.Length == 2 && args[0] == "cache-test") { CacheFixtures.Run(args[1]); return; }
     if (args.Length == 4 && args[0] == "official")
@@ -33,7 +34,7 @@ try
     }
     if (args.FirstOrDefault() == "draft") { Draft.Run(args); return; }
     if (args.FirstOrDefault() == "audit") { Environment.ExitCode = Audit.Run(args); return; }
-    if (args.Length < 3) throw new ArgumentException("Commands: seed, match, match-dummy, cold, draft, audit, reference, plugins, verify, official, replay, cache-test, selftest. See README.md.");
+    if (args.Length < 3) throw new ArgumentException("Commands: seed, match, match-dummy, cold, draft, compare, audit, reference, plugins, verify, official, replay, cache-test, selftest. See README.md.");
     if (args[0] == "cold") { Cold.Run(args); return; }
     Structures.Run(args);
 }

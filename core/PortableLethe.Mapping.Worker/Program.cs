@@ -8,7 +8,8 @@ try
         Preparation.Run(root, args[1], args[2], args[3], args[0] == "rollback");
         return 0;
     }
-    if (args.Length is 6 or 7 && args[0] == "generate")
+    bool single = args.Length == 6 && args[0] == "generate-single";
+    if (single || args.Length is 6 or 7 && args[0] == "generate")
     {
         string output = Path.GetFullPath(args[5]);
         if (Directory.Exists(output)) throw new IOException("Generation directory must be new");
@@ -18,8 +19,8 @@ try
         var map = args.Length == 7 ? Path.GetFullPath(args[6]) : null;
         Directory.CreateDirectory(output);
         Environment.CurrentDirectory = output;
-        Generation.Run(ga, metadata, libs, UnityVersion.Parse(args[4]), output, map);
-        if (map == null)
+        Generation.Run(ga, metadata, libs, UnityVersion.Parse(args[4]), output, map, single);
+        if (map == null && !single)
         {
             var pairs = Path.Combine(output, "pairs.json");
             var dummy = Path.Combine(output, "Assembly-CSharp.dll");

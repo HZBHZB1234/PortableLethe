@@ -71,6 +71,33 @@ static class Fixtures
         var before = MemberChecks.Links(a, "field").First();
         getter.ReturnType = module.TypeSystem.Int64;
         Expect(MemberChecks.Links(a, "field").First().Signature != before.Signature, "getter signature");
+        static byte[] Database(params long[] addresses)
+        {
+            using var buffer = new MemoryStream();
+            using var writer = new BinaryWriter(buffer);
+            writer.Write(1129860437);
+            writer.Write(1);
+            writer.Write(0L);
+            foreach (var value in addresses)
+            {
+                writer.Write(value);
+                writer.Write(12L);
+                writer.Write(1);
+                writer.Write(0);
+            }
+            return buffer.ToArray();
+        }
+        var ranges = new SortedSet<(int, int)> { (0, 2), (2, 4) };
+        var baseline = Database(1, 2, 3, 4);
+        var reordered = Database(2, 1, 4, 3);
+        reordered[36] = 9;
+        Equivalence.CompareXrefs(baseline, reordered, ranges);
+        passed++;
+        foreach (var bad in new[] { Database(1, 3, 2, 4), Database(1, 1, 3, 4), baseline[..^1] })
+        {
+            try { Equivalence.CompareXrefs(baseline, bad, ranges); throw new Exception("bad xref accepted"); }
+            catch (InvalidDataException) { passed++; }
+        }
         Console.WriteLine($"passed={passed}");
     }
 }

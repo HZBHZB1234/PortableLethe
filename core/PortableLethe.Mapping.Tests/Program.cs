@@ -127,7 +127,8 @@ if (args[0] == "forward-check")
     Require(File.Exists(Path.Combine(paths.StateDir, "mapping", "interop", InteropStore.Receipt)), "Shim worker handoff (no BepInEx launch)");
     return;
 }
-if (args[0] != "import") throw new ArgumentException();
+if (args[0] is not ("import" or "fallback-check")) throw new ArgumentException();
+int fixtureCalls = 0;
 void CopyFiles(string source, string dest)
 {
     Directory.CreateDirectory(dest);
@@ -135,6 +136,7 @@ void CopyFiles(string source, string dest)
 }
 void FromFixture(string runtime, string[] input)
 {
+    fixtureCalls++;
     if (input.Length == 5)
     {
         CopyFiles(Path.Combine(root, "probe", "draft"), Path.Combine(input[4], "draft"));
@@ -150,5 +152,22 @@ void FromFixture(string runtime, string[] input)
     }
     else Require(BuildStamp.Hash(input[5]) == BuildStamp.Hash(Path.Combine(root, "probe", "draft", "candidate.csv.gz")), "local map binding");
     CopyFiles(Path.Combine(source, "proxies"), Path.Combine(input[4], "proxies"));
+    File.Copy(Path.Combine(source, "Assembly-CSharp.dll"), Path.Combine(input[4], "Assembly-CSharp.dll"));
 }
-Preparation.Run(root, args[2], ga, md, false, FromFixture);
+if (args[0] == "fallback-check")
+{
+    bool attempted = false;
+    void Interrupted(string runtime, string[] input)
+    {
+        attempted = true;
+        Directory.CreateDirectory(input[4]);
+        File.WriteAllText(Path.Combine(input[4], "unfinished"), "must not be published");
+        throw new IOException("fixture interruption");
+    }
+    Preparation.Run(root, args[2], ga, md, false, FromFixture, Interrupted);
+    var output = Path.Combine(paths.StateDir, "mapping", "interop");
+    Require(attempted && fixtureCalls == 2, "failed single pass retried using both legacy stages");
+    Require(File.Exists(Path.Combine(output, InteropStore.Receipt)) && !File.Exists(Path.Combine(output, "unfinished")),
+        "only validated legacy result activated");
+}
+else Preparation.Run(root, args[2], ga, md, false, FromFixture);

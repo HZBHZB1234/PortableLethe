@@ -88,3 +88,32 @@ try {
 | 12 个 DLL 的直接引用合计 | 2464/2464 | 2459/2464 | 保留临时结果，返回 3 |
 
 第二种情况缺少 LimbusPacketDump 引用的 Server.HttpApiSchema.get_URL、get_ResponseEvent、get_PacketId、get_UUID 和 get_RequestJson。此处模拟所有插件都必需，不代表实际启用状态，也未进行游戏实机验证。
+
+## 单轮生成对照实验
+
+先在独立的 $work 目录中放好游戏副本、已验证的解密 metadata、unity-libs 和便携 runtime。新建目录 app-worker 放入 Release 构建的 PortableLethe.Mapping.Worker 全部运行文件与 seed.gz。以下命令只写全新的实验输出目录。所有生成子进程都由同一份运行时启动，互相串行。
+
+~~~powershell
+Push-Location $work
+try {
+    $env:PL_MAPPING_TIMING = '1'
+    function Invoke-ProxySample([string]$verb, [string]$folder, [string]$map) {
+        $cmd = @('--roll-forward','Major','app-worker\PortableLethe.Mapping.Worker.dll',$verb,
+            'GameAssembly.dll','decrypted-metadata.dat','unity-libs','6000.3.12f1',$folder)
+        if ($map) { $cmd += $map }
+        & .\runtime\dotnet.exe @cmd
+        if ($LASTEXITCODE) { throw "generation failed $folder" }
+    }
+    Invoke-ProxySample generate probe
+    Invoke-ProxySample generate baseline 'probe\draft\candidate.csv.gz'
+    Invoke-ProxySample generate-single single
+    foreach ($name in 'types.json','evidence.json','candidate.csv.gz') {
+        if ((Get-FileHash "probe\draft\$name").Hash -ne (Get-FileHash "single\draft\$name").Hash) { throw $name }
+    }
+    Invoke-MappingLab compare baseline\proxies single\proxies
+} finally { Pop-Location }
+~~~
+
+compare 检查文件集合、各程序集类型、字段、属性、方法及扫描属性，方法地址数据库要求逐字节一致。对于本机 x64 版交叉引用缓存，先匹配头部、每个方法的区间和区间外数据，再逐区间核对全部记录及重复次数。只忽略 24 字节记录末尾四个对齐填充字节和区间内部的顺序。另用 verify 检查目标成员实际读取的 IL2CPP 字段和方法，以及插件引用。compare 不比较每个方法的全部 IL，也不证明运行时行为完全一致。
+
+generate-single 供直接测量使用，遇到不支持的版本会退出。实际启动通过 prepare 选择路径并处理回退。对照过期官方资源时可在隔离目录的 PortableLethe/mapping 下放入测试资源，与有效资源的官方首装场景分开运行。

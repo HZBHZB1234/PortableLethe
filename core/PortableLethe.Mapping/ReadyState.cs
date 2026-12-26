@@ -63,7 +63,11 @@ internal static class ReadyState
         text.Append(env).Append('\n').Append(selection).Append('\n').Append(mode).Append('\n')
             .Append(ga).Append('\n').Append(metadata).Append('\n').Append(inputs);
         Append(text, new FileInfo(Path.Combine(state, "mapping-v1", selection + ".json")));
-        DirectoryStamp(text, Path.Combine(state, "builds", env, "draft"), false);
+        var build = Path.Combine(state, "builds", env);
+        var draft = Path.Combine(build, "draft");
+        var proof = Path.Combine(build, "official-proof");
+        if (Directory.Exists(proof)) DirectoryStamp(text, proof, false);
+        if (Directory.Exists(draft) || !Directory.Exists(proof)) DirectoryStamp(text, draft, false);
         DirectoryStamp(text, Path.Combine(state, "interop"), false);
         return text.ToString();
     }
