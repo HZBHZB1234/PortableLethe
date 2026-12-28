@@ -209,6 +209,9 @@ debug_suspend = false
 [Il2Cpp]
 coreclr_path = dotnet\coreclr.dll
 corlib_dir = dotnet
+
+[PortableLethe]
+il2cpp_ready = event-v1
 "@
 $doorstopIni | Set-Content -Path (Join-Path $staging "doorstop_config.ini") -Encoding UTF8
 
