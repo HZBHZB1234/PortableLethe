@@ -4,7 +4,9 @@
 
 ## 为什么要等
 
-PortableLethe 在游戏进程内显示模式选择页。此时 `GameAssembly.dll` 已加载，Unity 还没执行真正的 `il2cpp_init`。用户可以在页面停留任意时间。
+PortableLethe 0.1.17 在真实 `il2cpp_init` 执行前显示模式选择页。合入 [UnityDoorstop #3](https://github.com/HZBHZB1234/UnityDoorstop/pull/3) 后，只有最外层初始化成功返回才会显示页面。这消除了用户长时间停留在页面时原生域尚未初始化的问题。
+
+`GameAssembly.dll` 加载与初始化完成之间仍有时间差。显示选择页时，用户还可以取消启动，混淆导出映射和托管引导也尚未执行。外部插件应继续等待本次进程的 `ready` 事件。
 
 四份启动崩溃转储均指向 `il2cpp_domain_get()` 内部的空指针访问。三次来自镜像幻化的 `SinnersNative-v64.dll`，一次来自 `WarpHost_1.0.31.dll`。当时均未加载 CoreCLR。该游戏构建会在查询域时尝试创建域，甚至会在初始化完成前写入非空域指针。不能用固定延时、模块出现、域指针非空或试调 `domain_get()` 判断就绪。ZylarMulti 也有独立的提前 attach 路径，尚未证实它单独引发了这四次崩溃。
 
@@ -18,7 +20,7 @@ Local\PortableLethe.Ready.v1.<pid>.<created>
 
 - `pid` 为游戏 PID 的十进制表示，不补零。
 - `created` 为 `GetProcessTimes` 返回的创建时间 `FILETIME` 原始值。高、低 DWORD 各用 8 位小写十六进制表示，高位在前。共 16 位，无 `0x`。不要转成浮点秒或本地时间。
-- 原版在最外层真实 init 返回 `1` 后置位。官服模组和私服还会等待 Doorstop 的同步托管引导调用返回。事件表示 IL2CPP 已初始化，不保证 BepInEx、某个插件、游戏场景或网络已就绪。插件自己的后续检查仍需保留。
+- 最外层真实 init 返回 `1` 后才选择模式。页面打开期间事件一直为 `pending`。原版在选择完成后置位。官服模组和私服还会等待 Doorstop 的同步托管引导调用返回。事件表示 IL2CPP 已初始化，不保证 BepInEx、某个插件、游戏场景或网络已就绪。插件自己的后续检查仍需保留。
 - 取消选择、进程提前退出、真实 init 失败都不会置位。事件在游戏进程存活期间保持有信号，支持多个读者和晚启动的读者。读者只用 `OpenEventW(SYNCHRONIZE, FALSE, name)` 打开，禁止创建、重置或置位。结束等待后关闭读者自己的句柄。
 
 ### 如何区分未安装与尚未启动
@@ -41,7 +43,7 @@ il2cpp_ready = event-v1
 | 已确认未安装或明确禁用，且当前进程无事件 | 沿用 Faust 原流程 |
 | 游戏退出、取消启动或插件卸载 | 取消等待，清理句柄和回调。Steam 重启时重新获取 PID 与创建时间 |
 
-缺少事件本身不能证明游戏已就绪。若需要定位问题，查看 `PortableLethe\logs\doorstop_<小写十六进制PID>.log` 中的 `PortableLethe ready v1: pending` 和 `signaled`。日志供排查使用，旧日志可能对应已退出的同 PID 进程。`GATE fired` 还可能早于托管引导结束。
+缺少事件本身不能证明游戏已就绪。若需要定位问题，查看 `PortableLethe\logs\doorstop_<小写十六进制PID>.log` 中的 `PortableLethe ready v1: pending` 和 `signaled`。日志供排查使用，旧日志可能对应已退出的同 PID 进程。`GATE fired` 记录某次原生调用返回，可能来自内层调用，也可能早于用户选择模式。
 
 ### Python 非阻塞读取示例
 
@@ -111,13 +113,15 @@ def portablelethe_state(process):
 
 ## 构建与验证范围
 
-原生实现位于 `HZBHZB1234/UnityDoorstop` 的 `bab3448`，分支为 `feature/il2cpp-shim-migration`。打包时须使用包含该实现的 `winhttp.dll`。单独修改 INI 不会产生事件。已安装旧版框架的用户需要更新原生启动器。
+`event-v1` 在 UnityDoorstop 的 `bab3448` 中引入。[`ce03ac3`](https://github.com/HZBHZB1234/UnityDoorstop/commit/ce03ac30fe5dc601c11e521ea5206ccc025ad2ec) 同时包含初始化成功后显示选择页的改动。打包时请使用该提交或包含这些改动的后续版本构建 `winhttp.dll`。单独修改 INI 不会产生事件。
 
-在 PortableLethe 仓库根目录执行以下命令即可离线验证事件。
+在 PortableLethe 仓库根目录执行以下命令即可离线验证。
 
 ~~~powershell
 .\doorstop\build_mingw.bat
-python tools/test_launch_ready.py
+python tools/test_launch_ready.py --page
 ~~~
 
-测试进程加载实际构建的 DLL，模拟普通 IL2CPP 入口、嵌套初始化和托管引导。覆盖三种模式的成功与失败、提前退出、禁用和事件被预先创建的情况。已用上方 Python 示例核对事件状态。测试不启动游戏，混淆入口、真实选择页和社区插件组合仍需按联调清单实测。
+测试进程加载实际构建的 DLL，模拟普通 IL2CPP 入口、嵌套调用、重复调用和托管引导。默认 9 个用例覆盖三种模式的成功与失败、提前退出、禁用和预先创建事件。`--page` 另加 7 个用例，在独立 Windows 桌面上操作原生选择页，覆盖实际关闭窗口、初始化失败不弹窗和三种模式的就绪时序。无桌面权限时可省略 `--page` 运行基础用例。
+
+测试不启动游戏。混淆入口、真实 BepInEx 引导和社区插件组合仍需按联调清单实测。
